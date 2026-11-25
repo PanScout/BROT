@@ -25,3 +25,4 @@ log.txt
 
 # macOS
 .DS_Store
+target/
