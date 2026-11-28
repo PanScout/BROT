@@ -1,0 +1,19 @@
+[package]
+name = "bvm"
+version = "0.1.0"
+description = "Reference emulator for the BROT ISA" 
+rust-version = "1.85"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+arbitrary-int = "2.2.0"
+clap = { version = "4.6.7", features = ["derive"] }
+isa = { version = "0.1.0", path = "../isa" } 
+num_enum = "0.7"
+pretty_assertions = "1.4.1"
+strum = "0.28.0"
+
+[dev-dependencies]
+pretty_assertions = "1.4.1"
+test-case = {version = "3.4.1", path = "/Users/mwd/Developer/slop/crates/test_cases"}

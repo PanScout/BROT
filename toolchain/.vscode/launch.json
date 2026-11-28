@@ -1,0 +1,92 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+    
+        {
+            "name": "Debug unit tests in library 'isa'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "test",
+                    "--package=isa"
+                ]
+            }
+        },
+        {
+            "name": "Debug unit tests in library 'bvm'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "test",
+                    "--package=bvm"
+                ]
+            }
+        },
+        {
+            "name": "Debug executable 'bvm'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "run",
+                    "--bin=bvm",
+                    "--package=bvm"
+                ]
+            },
+            "args": []
+        },
+        {
+            "name": "Debug unit tests in executable 'bvm'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "test",
+                    "--bin=bvm",
+                    "--package=bvm"
+                ]
+            }
+        },
+        {
+            "name": "Debug unit tests in library 'basm'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "test",
+                    "--package=basm"
+                ]
+            }
+        },
+        {
+            "name": "Debug executable 'basm'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "run",
+                    "--bin=basm",
+                    "--package=basm"
+                ]
+            },
+            "args": ["-o", "basm/test-outputs/big.bvm", "basm/test-inputs/big.basm"]
+        },
+        {
+            "name": "Debug unit tests in executable 'basm'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "test",
+                    "--bin=basm",
+                    "--package=basm"
+                ]
+            }
+        }
+    ]
+}

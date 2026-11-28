@@ -1,0 +1,388 @@
+// ================= A. PRNG data (UMOD) =================
+LI   R1, 88172645:UMOD;          // seed, needs the 40-bit LUI/LI path
+SHLI R2, R1, 13:UMOD;            // xorshift round 1
+XOR  R1, R1, R2;
+SHRI R2, R1, 7:UMOD;
+XOR  R1, R1, R2;
+SHLI R2, R1, 17:UMOD;
+XOR  R1, R1, R2;
+MV   R3, R1;                     // a
+SHLI R2, R1, 13:UMOD;            // xorshift round 2
+XOR  R1, R1, R2;
+SHRI R2, R1, 7:UMOD;
+XOR  R1, R1, R2;
+SHLI R2, R1, 17:UMOD;
+XOR  R1, R1, R2;
+MV   R4, R1;                     // b
+MULI R1, R1, 69069:UMOD;         // LCG step
+ADDI R1, R1, 12345:UMOD;
+MV   R5, R1;                     // c
+
+// ================= B. Identities =================
+XOR  R6, R3, R4;                 // a^b == (a|b) - (a&b)
+OR   R7, R3, R4;
+AND  R8, R3, R4;
+SUB  R7, R7, R8;
+SEQ  R31, R6, R7;                // accumulator starts here
+
+AND  R6, R3, R4;                 // ~(a&b) == ~a | ~b
+NOT  R6, R6;
+NOT  R7, R3;
+NOT  R8, R4;
+OR   R7, R7, R8;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+
+MAC  R6, R3, R4, R5;             // MAC(a,b,c) == a*b + c
+MUL  R7, R3, R4;
+ADD  R7, R7, R5;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+
+MAX  R6, R3, R4;                 // max + min == a + b
+MIN  R7, R3, R4;
+ADD  R6, R6, R7;
+ADD  R7, R3, R4;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+
+SLT  R6, R3, R4;                 // exactly one of a<b, b<a, a==b
+SLT  R7, R4, R3;
+SEQ  R8, R3, R4;
+XOR  R6, R6, R7;
+XOR  R30, R6, R8;
+AND  R31, R31, R30;
+
+SHLI R6, R3, 5:UMOD;             // a<<5 == a*32
+MULI R7, R3, 32:UMOD;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+
+SHRI R6, R3, 9:UMOD;             // (a>>9)<<9 == a & ~511
+SHLI R6, R6, 9:UMOD;
+LI   R7, 511:UMOD;
+NOT  R7, R7;
+AND  R7, R3, R7;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+
+// ================= C. Every I-type == its R-type twin =================
+LI   R9, 99991:UMOD;
+LI   R10, 11:UMOD;
+ADDI R6, R3, 99991:UMOD;
+ADD  R7, R3, R9;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+SUBI R6, R3, 99991:UMOD;
+SUB  R7, R3, R9;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+XORI R6, R3, 99991:UMOD;
+XOR  R7, R3, R9;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+ORI  R6, R3, 99991:UMOD;
+OR   R7, R3, R9;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+ANDI R6, R3, 99991:UMOD;
+AND  R7, R3, R9;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+MULI R6, R3, 99991:UMOD;
+MUL  R7, R3, R9;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+SHLI R6, R3, 11:UMOD;
+SHL  R7, R3, R10;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+SHRI R6, R3, 11:UMOD;
+SHR  R7, R3, R10;
+SEQ  R30, R6, R7;
+AND  R31, R31, R30;
+SEQI R6, R3, 99991:UMOD;         // BOOL results: equal iff NOT(x XOR y)
+SEQ  R7, R3, R9;
+XOR  R30, R6, R7;
+NOT  R30, R30;
+AND  R31, R31, R30;
+SLTI R6, R3, 99991:UMOD;
+SLT  R7, R3, R9;
+XOR  R30, R6, R7;
+NOT  R30, R30;
+AND  R31, R31, R30;
+SEQI R30, R9, 99991:UMOD;        // known-true cases
+AND  R31, R31, R30;
+SLTI R30, R9, 99992:UMOD;
+AND  R31, R31, R30;
+
+// ================= D. SINT =================
+LI   R11, 8:SINT;
+NEG  R11, R11;                   // -8
+SHRI R12, R11, 1:UINT;           // arithmetic shift -> -4
+LI   R13, 4:SINT;
+NEG  R13, R13;                   // -4
+SEQ  R30, R12, R13;
+AND  R31, R31, R30;
+
+LI   R14, 1234:SINT;             // a - b == a + (-b)
+LI   R15, 5678:SINT;
+SUB  R16, R14, R15;
+NEG  R17, R15;
+ADD  R17, R14, R17;
+SEQ  R30, R16, R17;
+AND  R31, R31, R30;
+
+SLT  R30, R11, R14;              // -8 < 1234
+AND  R31, R31, R30;
+MAX  R16, R11, R14;
+SEQ  R30, R16, R14;
+AND  R31, R31, R30;
+MIN  R16, R11, R14;
+SEQ  R30, R16, R11;
+AND  R31, R31, R30;
+
+MUL  R16, R11, R13;              // (-8)*(-4) == 32
+LI   R17, 32:SINT;
+SEQ  R30, R16, R17;
+AND  R31, R31, R30;
+
+NEG  R16, R14;                   // -(-x) == x
+NEG  R16, R16;
+SEQ  R30, R16, R14;
+AND  R31, R31, R30;
+
+// ================= E. Saturation & wrap =================
+LI   R20, 3:UINT;
+SUBI R21, R20, 5:UINT;           // saturates to 0
+LI   R22, 0:UINT;
+SEQ  R30, R21, R22;
+AND  R31, R31, R30;
+NOT  R23, R22;                   // UINT max
+ADDI R24, R23, 1:UINT;           // stays at max
+SEQ  R30, R24, R23;
+AND  R31, R31, R30;
+LI   R20, 0:UMOD;
+NOT  R21, R20;                   // all ones
+ADDI R21, R21, 1:UMOD;           // wraps to 0
+SEQ  R30, R21, R20;
+AND  R31, R31, R30;
+
+// ================= F. Immediate tier boundaries =================
+LI   R20, 262143:UMOD;           // 2^18 - 1
+LI   R21, 262144:UMOD;           // 2^18
+ADDI R22, R20, 1:UMOD;
+SEQ  R30, R22, R21;
+AND  R31, R31, R30;
+LI   R20, 8388607:UMOD;          // 2^23 - 1
+LI   R21, 8388608:UMOD;          // 2^23
+ADDI R22, R20, 1:UMOD;
+SEQ  R30, R22, R21;
+AND  R31, R31, R30;
+LI   R20, 1099511627775:UMOD;    // 2^40 - 1
+LI   R21, 1:UMOD;
+SHLI R21, R21, 40:UMOD;
+SUBI R21, R21, 1:UMOD;
+SEQ  R30, R20, R21;
+AND  R31, R31, R30;
+LI   R20, 1000000:UMOD;          // 10^6 * 10^6 == 10^12
+MUL  R20, R20, R20;
+LI   R21, 1000000000000:UMOD;
+SEQ  R30, R20, R21;
+AND  R31, R31, R30;
+
+// ================= G. Packed sort (5-lane sorting network) =================
+LI   R25, 0:UINT;                // lane indices
+LI   R26, 1:UINT;
+LI   R27, 2:UINT;
+LI   R28, 3:UINT;
+LI   R29, 4:UINT;
+LI   R19, [5,  4, 3, 2,1]:UPACKED;
+LI   R18, 731948316245:UINT;     // byte source
+SHRI R20, R18, 13:UINT;
+XOR  R18, R18, R20;
+
+ANDI R20, R18, 255:UINT;         // insert 5 bytes, keep source sum/xor
+INSRTB R19, R19, R25, R20;
+MV   R16, R20;
+MV   R17, R20;
+SHRI R21, R18, 8:UINT;
+ANDI R20, R21, 255:UINT;
+INSRTB R19, R19, R26, R20;
+ADD  R16, R16, R20;
+XOR  R17, R17, R20;
+SHRI R21, R18, 16:UINT;
+ANDI R20, R21, 255:UINT;
+INSRTB R19, R19, R27, R20;
+ADD  R16, R16, R20;
+XOR  R17, R17, R20;
+SHRI R21, R18, 24:UINT;
+ANDI R20, R21, 255:UINT;
+INSRTB R19, R19, R28, R20;
+ADD  R16, R16, R20;
+XOR  R17, R17, R20;
+SHRI R21, R18, 32:UINT;
+ANDI R20, R21, 255:UINT;
+INSRTB R19, R19, R29, R20;
+ADD  R16, R16, R20;
+XOR  R17, R17, R20;
+
+EXTB R20, R19, R25;              // lanes -> R20..R24
+EXTB R21, R19, R26;
+EXTB R22, R19, R27;
+EXTB R23, R19, R28;
+EXTB R24, R19, R29;
+
+MIN  R11, R20, R21;              // CE(0,1)
+MAX  R21, R20, R21;
+MV   R20, R11;
+MIN  R11, R23, R24;              // CE(3,4)
+MAX  R24, R23, R24;
+MV   R23, R11;
+MIN  R11, R22, R24;              // CE(2,4)
+MAX  R24, R22, R24;
+MV   R22, R11;
+MIN  R11, R22, R23;              // CE(2,3)
+MAX  R23, R22, R23;
+MV   R22, R11;
+MIN  R11, R21, R24;              // CE(1,4)
+MAX  R24, R21, R24;
+MV   R21, R11;
+MIN  R11, R20, R23;              // CE(0,3)
+MAX  R23, R20, R23;
+MV   R20, R11;
+MIN  R11, R20, R22;              // CE(0,2)
+MAX  R22, R20, R22;
+MV   R20, R11;
+MIN  R11, R21, R23;              // CE(1,3)
+MAX  R23, R21, R23;
+MV   R21, R11;
+MIN  R11, R21, R22;              // CE(1,2)
+MAX  R22, R21, R22;
+MV   R21, R11;
+
+INSRTB R19, R19, R25, R20;       // write back sorted lanes
+INSRTB R19, R19, R26, R21;
+INSRTB R19, R19, R27, R22;
+INSRTB R19, R19, R28, R23;
+INSRTB R19, R19, R29, R24;
+EXTB R20, R19, R25;              // read them back
+EXTB R21, R19, R26;
+EXTB R22, R19, R27;
+EXTB R23, R19, R28;
+EXTB R24, R19, R29;
+
+SLT  R30, R21, R20;              // sorted: NOT(next < prev) for each pair
+NOT  R30, R30;
+AND  R31, R31, R30;
+SLT  R30, R22, R21;
+NOT  R30, R30;
+AND  R31, R31, R30;
+SLT  R30, R23, R22;
+NOT  R30, R30;
+AND  R31, R31, R30;
+SLT  R30, R24, R23;
+NOT  R30, R30;
+AND  R31, R31, R30;
+
+ADD  R12, R20, R21;              // same multiset: sum and xor match source
+ADD  R12, R12, R22;
+ADD  R12, R12, R23;
+ADD  R12, R12, R24;
+SEQ  R30, R12, R16;
+AND  R31, R31, R30;
+XOR  R12, R20, R21;
+XOR  R12, R12, R22;
+XOR  R12, R12, R23;
+XOR  R12, R12, R24;
+SEQ  R30, R12, R17;
+AND  R31, R31, R30;
+
+// ===================== Section H: fixed point =====================
+// Q23_16 unless noted. 1 ulp = 2^-16 = 0.0000152587890625
+
+// H1: add, sub, negative results, I-type, NEG
+LI   R1, 1.5:Q23_16;
+LI   R2, 2.25:Q23_16;
+ADD  R3, R1, R2;
+LI   R4, 3.75:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+SUB  R3, R1, R2;
+LI   R4, -0.75:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+ADDI R3, R1, 0.25:Q23_16;       // I-type path
+LI   R4, 1.75:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+NEG  R3, R1;
+LI   R4, -1.5:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+
+// H2: signed compare, min, max
+LI   R5, -0.75:Q23_16;
+LI   R6, 0.5:Q23_16;
+SLT  R30, R5, R6;               // -0.75 < 0.5 must be 1
+AND  R31, R31, R30;
+MIN  R3, R5, R6;
+SEQ  R30, R3, R5;
+AND  R31, R31, R30;
+MAX  R3, R5, R6;
+SEQ  R30, R3, R6;
+AND  R31, R31, R30;
+
+// H3: multiply must rescale (>> 16)
+LI   R7, 2.0:Q23_16;
+MUL  R3, R1, R7;                // 1.5 * 2.0
+LI   R4, 3.0:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+LI   R8, -1.5:Q23_16;
+MUL  R3, R8, R7;                // -1.5 * 2.0
+LI   R4, -3.0:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+LI   R9, 0.25:Q23_16;
+MAC  R3, R1, R7, R9;            // 1.5 * 2.0 + 0.25
+LI   R4, 3.25:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+
+// H4: rounding when dropping frac bits (no ties)
+LI   R1, 0.0000152587890625:Q23_16;  // 1 ulp
+LI   R2, 0.75:Q23_16;
+MUL  R3, R1, R2;                // 0.75 ulp -> 1 ulp (truncation gives 0)
+SEQ  R30, R3, R1;
+AND  R31, R31, R30;
+LI   R2, -0.25:Q23_16;
+MUL  R3, R1, R2;                // -0.25 ulp -> 0 (floor gives -1 ulp)
+LI   R4, 0.0:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+
+// H5: saturation (SAT should show 1 in the trace right after each op)
+LI   R1, 8388000.0:Q23_16;
+ADD  R3, R1, R1;                // overflows -> max
+LI   R4, 8388607.9999847412109375:Q23_16;  // 2^23 - 2^-16, raw 2^39 - 1
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+LI   R2, -8388000.0:Q23_16;
+ADD  R3, R2, R2;                // underflows -> min
+LI   R4, -8388608.0:Q23_16;     // raw -2^39
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+LI   R1, 4096.0:Q23_16;
+MUL  R3, R1, R1;                // 2^24 > max -> max
+LI   R4, 8388607.9999847412109375:Q23_16;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;
+
+// H6: Q7_32 needs a wide intermediate product
+LI   R1, 100.0:Q7_32;
+LI   R2, 1.25:Q7_32;
+MUL  R3, R1, R2;                // raw product = 125 * 2^64, overflows i64
+LI   R4, 125.0:Q7_32;
+SEQ  R30, R3, R4;
+AND  R31, R31, R30;

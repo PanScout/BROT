@@ -1,0 +1,22 @@
+[package]
+name = "basm"
+version = "0.1.0"
+description = "Reference assembler for the BROT ISA" 
+rust-version = "1.85"
+edition = "2024"
+
+[profile.dev]
+opt-level = 0
+debug = true
+
+[dependencies]
+anyhow = "1.0.104"
+arbitrary-int = "2.2.0"
+clap = { version = "4.6.7", features = ["derive"] }
+isa = { version = "0.1.0", path = "../isa" }
+num_enum = "0.7.6"
+pretty_assertions = "1.4.1"
+
+[dev-dependencies]
+proptest = "1.11.0"
+test-case = {version = "3.4.1", path = "/Users/mwd/Developer/slop/crates/test_cases"}
