@@ -27,9 +27,14 @@ impl BitRange
     {
         self.hi
     }
+
+    pub fn width(&self) -> u64
+    {
+        (self.hi - self.low + 1) as u64
+    }
 }
 
-pub const MAX_GPR_VAL: usize = 31;
+pub const MAX_GPR_INDEX: usize = 31;
 
 pub const TAG_FIELD: BitRange = BitRange::new(45, 40);
 pub const OPCODE_FIELD: BitRange = BitRange::new(39, 32);
@@ -47,6 +52,8 @@ pub const LONG_IMM_TAG_FIELD: BitRange = BitRange::new(26, 23);
 pub const LONG_IMM_FIELD: BitRange = BitRange::new(26, 0);
 
 pub const DATA_FIELD: BitRange = BitRange::new(39, 0);
+
+pub const MEM_SIZE: usize = 1 << 16;
 
 pub const MASK_46: u64 = (1u64 << 46) - 1;
 pub const MASK_40: u64 = (1 << 40) - 1;
@@ -83,6 +90,11 @@ pub const FIXED_TYPES: [TypeLabel; 5] = {
     [Q31_8, Q23_16, Q19_20, Q15_24, Q7_32]
 };
 
+pub const PACKED_TYPES: [TypeLabel; 2] = {
+    use TypeLabel::*;
+    [UPACKED, SPACKED]
+};
+
 pub const SIGNED_ARIMETHIC_TYPES_IMM: [ImmTypeLabel; 8] = {
     use ImmTypeLabel::*;
     [SINT, SMOD, SPACKED, Q31_8, Q23_16, Q19_20, Q15_24, Q7_32]
@@ -107,5 +119,4 @@ pub const MEM_OPS: [InstructionLabel; 3] = {
     use InstructionLabel::*;
     [MV, LI, LUI]
 };
-
 pub const VALID_OP_COUNTS: [usize; 3] = [2, 3, 4];

@@ -5,10 +5,6 @@ description = "Reference assembler for the BROT ISA"
 rust-version = "1.85"
 edition = "2024"
 
-[profile.dev]
-opt-level = 0
-debug = true
-
 [dependencies]
 anyhow = "1.0.104"
 arbitrary-int = "2.2.0"

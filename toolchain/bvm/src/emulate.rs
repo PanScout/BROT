@@ -5,7 +5,7 @@ use arbitrary_int::{u5, u40};
 
 use isa::constants::*;
 
-use anyhow::anyhow;
+use anyhow::{Ok, anyhow};
 
 pub mod alu;
 pub use alu::*;
@@ -14,7 +14,7 @@ pub mod mem;
 pub use bvm_def::*;
 
 use isa::types::{Imm, InstructionLabel, Operands, TokenStruct, word_def::*};
-use isa::utils::{extract_bits, hex_to_instr_word};
+use isa::utils::extract_bits;
 
 use anyhow::{Result, bail, ensure};
 
@@ -28,7 +28,8 @@ fn perform_trinary_arimethic(label: InstructionLabel, a: &Word, b: &Word, c: &Wo
         MAC => alu::mac(a, b, c)?,
         ADD | EXTB | SUB | XOR | OR | DIV | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MV | MAX | MIN
         | ADDI | SUBI | XORI | ORI | ANDI | SHRI | SHLI | SEQI | SLTI | LI | LUI | MULI | CONVERT | VMINT_B
-        | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI | VMINT_SI | LOADI | STOREI | LOAD | STORE =>
+        | VMINT_E | VMINT_S | MOD | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI | VMINT_SI | LOADI | STOREI | LOAD
+        | STORE =>
         {
             bail!("Non-trinary instruction {} in trinary path", <&str>::from(label))
         }
@@ -57,6 +58,7 @@ fn perform_binary_arimethic(label: InstructionLabel, a: &Word, b: &Word) -> Resu
         MIN => alu::min(a, b)?,
         EXTB => alu::extract_byte(a, b)?,
         DIV => alu::div(a, b)?,
+        MOD => alu::r#mod(a, b)?,
         NEG | NOT | INSRTB | CONVERT | MV | LI | LUI | MAC =>
         {
             unreachable!("{} is a unary or trinary instruction. Wrong control flow!", <&str>::from(label))
@@ -89,7 +91,7 @@ fn perform_unary_arimethic(label: InstructionLabel, a: &Word) -> Result<AluResul
         NEG => alu::neg(a)?,
         ADD | SUB | MAX | MIN | MULI | XOR | OR | AND | SHL | SHR | SLT | SEQ | MUL | MULH | MAC | MV | EXTB
         | INSRTB | ADDI | SUBI | DIV | XORI | SEQI | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI
-        | VMINT_EI | VMINT_SI | LOADI | STOREI | LOAD | STORE | ORI | ANDI | SHRI | SHLI | SLTI | LI | LUI
+        | VMINT_EI | VMINT_SI | MOD | LOADI | STOREI | LOAD | STORE | ORI | ANDI | SHRI | SHLI | SLTI | LI | LUI
         | CONVERT =>
         {
             unreachable!("Not a unary operation")
@@ -106,11 +108,11 @@ fn perform_load_op_imm(label: InstructionLabel, vm: &mut BvmState, index: u5, im
     {
         LI =>
         {
-            vm.write_gpr(imm.to_word(), index)?;
+            vm.write_gpr(imm.to_word(), index);
         }
         LUI =>
         {
-            let rd_type = vm.read_gpr(index)?.tag;
+            let rd_type = vm.read_gpr(index).tag;
             let imm_type = imm.datatype.to_type_label()?;
 
             ensure!(
@@ -121,15 +123,16 @@ fn perform_load_op_imm(label: InstructionLabel, vm: &mut BvmState, index: u5, im
             );
 
             let br_lower = BitRange::new(16, 0);
-            let rd_lower = extract_bits(vm.read_gpr(index)?.get_u40(), br_lower);
+            let rd_lower = extract_bits(vm.read_gpr(index).get_u40(), br_lower);
             let imm_upper = imm.to_u40() << 17;
             let insert: u40 = imm_upper | rd_lower;
             let w = Word { tag: rd_type, data: insert };
-            vm.write_gpr(w, index)?;
+            vm.write_gpr(w, index);
         }
         ADD | SUB | XOR | MULI | MAX | MIN | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC | MV
-        | EXTB | INSRTB | ADDI | SUBI | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI
-        | VMINT_SI | LOADI | STOREI | LOAD | STORE | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | DIV | CONVERT =>
+        | MOD | EXTB | INSRTB | ADDI | SUBI | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI
+        | VMINT_EI | VMINT_SI | LOADI | STOREI | LOAD | STORE | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | DIV
+        | CONVERT =>
         {
             bail!("{} is not a register immediate arithmetic instruction", <&str>::from(label));
         }
@@ -147,17 +150,17 @@ fn process_r_type(vm: &mut BvmState, token: &TokenStruct) -> Result<()>
         _others @ Operands::IType3 { .. } | _others @ Operands::IType2 { .. } => panic!("Non R-Type on R-type branch"),
     };
 
-    let rs1_word: Word = vm.read_gpr(rs1)?;
+    let rs1_word: Word = vm.read_gpr(rs1);
 
     if token.label == InstructionLabel::MV
     {
-        vm.write_gpr(rs1_word, rd)?;
+        vm.write_gpr(rs1_word, rd);
         return Ok(());
     }
 
     let result: AluResult = if rs2.is_some() && rs3.is_none()
     {
-        let rs2_word = vm.read_gpr(rs2.unwrap())?;
+        let rs2_word = vm.read_gpr(rs2.unwrap());
         //        ensure!(
         //            rs1_word.tag == rs2_word.tag,
         //            "Tag of rs1: {} and tag of rs2: {} don't match",
@@ -168,8 +171,8 @@ fn process_r_type(vm: &mut BvmState, token: &TokenStruct) -> Result<()>
     }
     else if rs2.is_some() && rs3.is_some()
     {
-        let rs2_word = vm.read_gpr(rs2.unwrap())?;
-        let rs3_word = vm.read_gpr(rs3.unwrap())?;
+        let rs2_word = vm.read_gpr(rs2.unwrap());
+        let rs3_word = vm.read_gpr(rs3.unwrap());
 
         perform_trinary_arimethic(token.label, &rs1_word, &rs2_word, &rs3_word)?
     }
@@ -185,7 +188,7 @@ fn process_r_type(vm: &mut BvmState, token: &TokenStruct) -> Result<()>
         BvmFlags::Null() =>
         {}
     };
-    vm.write_gpr(result.0, rd)?;
+    vm.write_gpr(result.0, rd);
     Ok(())
 }
 
@@ -203,7 +206,7 @@ fn process_i_type(vm: &mut BvmState, token: &TokenStruct) -> Result<()>
     let imm_word = imm.to_word();
     let result: AluResult = if rs1.is_some()
     {
-        let rs1_word = vm.read_gpr(rs1.unwrap())?;
+        let rs1_word = vm.read_gpr(rs1.unwrap());
         //ensure!(
         //    rs1_word.tag == imm_word.tag,
         //    "Tag of rs1: {} and tag of imm: {} don't match",
@@ -224,7 +227,7 @@ fn process_i_type(vm: &mut BvmState, token: &TokenStruct) -> Result<()>
         BvmFlags::Null() =>
         {}
     };
-    vm.write_gpr(result.0, rd)?;
+    vm.write_gpr(result.0, rd);
     Ok(())
 }
 
@@ -262,26 +265,38 @@ fn process_vi_type(_vm: &mut BvmState, _token: &TokenStruct) -> Result<()>
     todo!()
 }
 
-pub fn execute_code(vm: &mut BvmState, input_instructions: &[String], print_flag: bool) -> Result<()>
+pub fn execute_code(
+    vm: &mut BvmState,
+    input_instructions: Vec<Word>,
+    print_range: std::range::Range<usize>,
+    to_trace: bool,
+) -> Result<Option<String>>
 {
-    let mut curr_instruction: Word;
+    let mut trace_buf = String::with_capacity(print_range.iter().len() * 3600);
+
+    let print_status = |vm: &BvmState, pc: usize, trace_buf: &mut String| -> Result<()> {
+        if print_range.contains(&pc) && to_trace
+        {
+            vm.print_status(trace_buf)?;
+        }
+        Ok(())
+    };
 
     while vm.pc < input_instructions.len()
     {
-        if print_flag
-        {
-            vm.print_status(&mut std::io::stdout())?;
-        }
-
-        curr_instruction = hex_to_instr_word(&input_instructions[vm.pc])?;
-        let tokens = curr_instruction.disassemble()?;
+        let tokens = input_instructions[vm.pc].disassemble()?;
+        print_status(vm, vm.pc, &mut trace_buf)?;
+        //hex_to_instr_word(&input_instructions[vm.pc]).context("Could not convert hex to word")?.disassemble()?;
         step(vm, &tokens).map_err(|e| anyhow!("error of '{e}' at  PC:'{}'", vm.pc))?;
     }
 
-    if print_flag
-    {
-        vm.print_status(&mut std::io::stdout())?;
-    }
+    print_status(vm, vm.pc, &mut trace_buf)?;
 
-    Ok(())
+    if trace_buf.is_empty() || !to_trace
+    {
+        return Ok(None);
+    }
+    return Ok(Some(trace_buf));
+
+    //Ok(())
 }

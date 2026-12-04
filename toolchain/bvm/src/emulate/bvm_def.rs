@@ -1,5 +1,3 @@
-use std::fmt::Write;
-
 use arbitrary_int::u5;
 use isa::{
     constants::*,
@@ -7,7 +5,9 @@ use isa::{
 };
 use strum::*;
 
-use anyhow::{Result, ensure};
+use std::fmt::Write;
+
+use anyhow::Result;
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Display, IntoStaticStr)]
 pub enum BvmFlags
@@ -29,25 +29,24 @@ pub struct BvmState
 {
     pub pc: usize,
     pub status: StatusReg,
-    gpr: [Word; MAX_GPR_VAL + 1],
-    pr: [(Word, Word); 13],
+    gpr: [Word; MAX_GPR_INDEX + 1],
+    pr: [(Word, Word); 16],
     mem: Vec<Word>,
 }
 
 impl BvmState
 {
-    pub fn write_gpr(&mut self, val: Word, idx: u5) -> Result<()>
+    pub fn write_gpr(&mut self, val: Word, idx: u5) -> ()
     {
         self.gpr[idx.value() as usize] = val;
-        Ok(())
     }
 
-    pub fn read_gpr(&self, idx: u5) -> Result<Word>
+    pub fn read_gpr(&self, idx: u5) -> Word
     {
-        Ok(self.gpr[idx.value() as usize])
+        self.gpr[idx.value() as usize]
     }
 
-    pub fn print_status(&self, logfile: &mut impl std::io::Write) -> Result<()>
+    pub fn print_status(&self, trace_string: &mut String) -> Result<()>
     {
         fn frac_bits(tag: TypeLabel) -> Option<u32>
         {
@@ -91,17 +90,21 @@ impl BvmState
                 _ => raw.to_string(),
             }
         }
-
+        writeln!(trace_string, "\n\n")?;
         let border = "=".repeat(96);
-        writeln!(logfile, "{border}")?;
-        writeln!(logfile, "‖ PC: {:>20} ‖ SAT: {} WRAP: {} ‖", self.pc, self.status.sat as u8, self.status.wrap as u8)?;
-        writeln!(logfile, "{border}")?;
-        for i in 0..=MAX_GPR_VAL
+        writeln!(trace_string, "{border}")?;
+        writeln!(
+            trace_string,
+            "‖ PC: {:>20} ‖ SAT: {} WRAP: {} ‖",
+            self.pc, self.status.sat as u8, self.status.wrap as u8
+        )?;
+        writeln!(trace_string, "{border}")?;
+        for i in 0..=MAX_GPR_INDEX
         {
-            let w = self.read_gpr(u5::new(i as u8))?;
+            let w = self.read_gpr(u5::new(i as u8));
             let raw = u64::from(w.get_data()) & MASK_40;
             writeln!(
-                logfile,
+                trace_string,
                 "‖ GPR {:2}: {:>8} {:046b} | {:>26} ‖",
                 i,
                 <&str>::from(w.tag),
@@ -109,7 +112,7 @@ impl BvmState
                 format_value(w.tag, raw)
             )?;
         }
-        writeln!(logfile, "{border}\n")?;
+        writeln!(trace_string, "{border}\n")?;
         Ok(())
     }
 }
@@ -118,7 +121,7 @@ impl Default for BvmState
 {
     fn default() -> Self
     {
-        let mem: Vec<Word> = Vec::with_capacity(65_536);
+        let mem: Vec<Word> = Vec::with_capacity(MEM_SIZE);
         Self {
             pc: Default::default(),
             status: Default::default(),

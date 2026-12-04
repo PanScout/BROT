@@ -1,4 +1,5 @@
 // ================= A. PRNG data (UMOD) =================
+
 LI   R1, 88172645:UMOD;          // seed, needs the 40-bit LUI/LI path
 SHLI R2, R1, 13:UMOD;            // xorshift round 1
 XOR  R1, R1, R2;

@@ -7,7 +7,6 @@ use arbitrary_int::prelude::*;
 use arbitrary_int::{i40, u40};
 use isa::constants::*;
 
-use isa::types::ImmTypeLabel::SPACKED;
 use isa::types::TypeLabel;
 use isa::types::Word;
 
@@ -836,7 +835,7 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
 pub fn div(a: &Word, b: &Word) -> Result<AluResult>
 {
     use isa::types::TypeLabel::*;
-    ensure_same_tag(a, b);
+    ensure_same_tag(a, b)?;
     match a.tag
     {
         FREE => todo!(),
@@ -854,4 +853,15 @@ pub fn div(a: &Word, b: &Word) -> Result<AluResult>
         BOOL => todo!(),
         VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT => unreachable!("The unreachable reached in div?"),
     }
+}
+//Converts the Word a to the type b.
+// Example CONVERT R3, R2, UINT
+pub(crate) fn convert(a: &Word, b: TypeLabel) -> Result<AluResult>
+{
+    todo!();
+}
+
+pub(crate) fn r#mod(a: &Word, b: &Word) -> Result<AluResult>
+{
+    todo!()
 }

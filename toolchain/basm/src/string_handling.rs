@@ -12,11 +12,19 @@ use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStr
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 
-pub fn clean_input(input: &str) -> Result<Vec<(String, usize)>>
+#[derive(Debug, Clone)]
+pub struct SourceLine
 {
-    let mut ret: Vec<(String, usize)> = Vec::new();
+    pub line_num: usize,
+    pub instruction: String,
+}
 
-    let file_as_vec: Vec<(String, usize)> = input
+pub fn read_and_clean_input(input_path: &str) -> Result<Vec<SourceLine>>
+{
+    let source_string = std::fs::read_to_string(input_path)?;
+    let mut ret: Vec<SourceLine> = Vec::new();
+
+    let file_as_vec: Vec<SourceLine> = source_string
         .lines()
         .map(|s| s.to_ascii_uppercase().trim().to_string())
         .enumerate()
@@ -27,30 +35,31 @@ pub fn clean_input(input: &str) -> Result<Vec<(String, usize)>>
         })
         .filter(|(s, _l)| !s.is_empty() || !(s.chars().all(char::is_whitespace)))
         .filter(|(s, _l)| s != ";")
+        .map(|(s, l)| SourceLine { line_num: l, instruction: s })
         .collect();
 
     ensure!(!file_as_vec.is_empty(), "File is empty or just comments!");
 
-    if let Some(idx) = file_as_vec.iter().find(|(s, _l)| !s.is_ascii())
+    if let Some(line) = file_as_vec.iter().find(|l| !l.instruction.is_ascii())
     {
-        bail!("File contains a non-ascii char at {}", idx.1);
+        bail!("File contains a non-ASCII character on line {}", line.line_num);
     }
 
-    for (line_string, i) in file_as_vec
+    for SourceLine { instruction, line_num } in file_as_vec
     {
-        if line_string.starts_with('#')
+        if instruction.starts_with('#')
         {
-            bail!("Line {i}: includes not implemented yet");
+            bail!("Line {line_num}: includes not implemented yet");
         }
 
-        let line: String = match line_string.strip_suffix(";")
+        let line: String = match instruction.strip_suffix(";")
         {
             Some(s) => s.trim().to_string(),
-            None => bail!("Line {i} is missing semicolon!"),
+            None => bail!("Line {line_num} is missing semicolon!"),
         };
 
         assert!(!line.is_empty());
-        ret.push((line, i));
+        ret.push(SourceLine { instruction: line, line_num });
     }
 
     Ok(ret)
@@ -67,7 +76,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
                 .strip_prefix('R')
                 .with_context(|| format!("rd '{}' missing 'R' prefix", s))?
                 .parse()
-                .context("Couldn't map rd to number")?,
+                .with_context(|| format!("Couldn't map rd to number, rd was '{s}'"))?,
         )
         .map_err(|e| anyhow!("Couldn't map rd index to u5 due to {e}"))?;
         Ok(reg)
@@ -197,7 +206,7 @@ fn check_tokens(token: &TokenStruct) -> Result<()>
 }
 pub fn process_imm(imm_str: &str) -> Result<Imm>
 {
-    let imm_spilt_str: Vec<&str> = imm_str.split(":").collect();
+    let imm_spilt_str: Vec<&str> = imm_str.split(":").map(|s| s.strip_suffix(";").unwrap_or(s)).collect();
 
     if imm_spilt_str.len() == 1
     {

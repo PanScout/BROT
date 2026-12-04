@@ -196,7 +196,7 @@ fn test_r_type(instr: &TokenStruct) -> Word
 {
     match assemble_r_type(instr).unwrap()
     {
-        VarArgRet::One(word) => word,
+        InstructionsExpanded::Single(word) => word,
         _ => panic!("R-type should assemble to a single word"),
     }
 }
@@ -242,13 +242,13 @@ fn i2_helper(lab: isa::types::InstructionLabel, rd: u8, imm_val: ImmVal, datatyp
     }
 }
 
-fn words(ret: VarArgRet) -> Vec<Word>
+fn words(ret: InstructionsExpanded) -> Vec<Word>
 {
     match ret
     {
-        VarArgRet::One(a) => vec![a],
-        VarArgRet::Two((a, b)) => vec![a, b],
-        VarArgRet::Three((a, b, c)) => vec![a, b, c],
+        InstructionsExpanded::Single(a) => vec![a],
+        InstructionsExpanded::LiExpansion((a, b)) => vec![a, b],
+        InstructionsExpanded::LiLuiExpansion((a, b, c)) => vec![a, b, c],
     }
 }
 

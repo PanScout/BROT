@@ -1,5 +1,14 @@
 use super::*;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum EncodingType
+{
+    #[default]
+    HexC,
+    Hex,
+    Bin,
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum ImmVal
 {

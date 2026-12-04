@@ -1,0 +1,4 @@
+LI r1, 5:UINT;
+LI r2, 5:UINT;
+ADD r3, r2, r1;
+

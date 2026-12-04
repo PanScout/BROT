@@ -324,3 +324,32 @@ impl fmt::Debug for Word
         write!(f, "{:}|{:040b}", <&str>::from(self.tag), self.data)
     }
 }
+
+#[derive(Debug, Clone)]
+pub struct WordAndComment
+{
+    pub word: Word,
+    pub comment: Option<String>,
+}
+
+impl WordAndComment
+{
+    pub fn to_hex(&self, encoding: EncodingType) -> String
+    {
+        assert_ne!(encoding, EncodingType::Bin, "Bin encoding in to_hex() call");
+        let comment = self.clone().comment.unwrap_or_default();
+        if encoding == EncodingType::Hex
+        {
+            assert_eq!(comment, "");
+        }
+        format!("{:012X} {comment}", self.word.to_u64())
+    }
+
+    pub fn to_bytes(&self) -> [u8; 6]
+    {
+        assert_eq!(self.comment, None, "ERROR: Trying to create a binary encoding but it has a comment. This is a bug");
+        let ret: [u8; 6] = self.word.to_u64().to_le_bytes()[..6].try_into().unwrap();
+        assert_eq!(ret[5] >> 6, 0, "In 'to_bytes' to_u64 did not work correctly");
+        ret
+    }
+}

@@ -1,6 +1,28 @@
-[workspace]
-members = ["isa", "bvm", "basm"]
-resolver = "3"
+#[workspace]
+#members = ["isa", "bvm", "basm"]
+#resolver = "3"
+
+[package]
+name = "brot"
+version = "0.1.0"
+description = "ISA toolchain for the BROT ISA"
+edition = "2024"
+
+[dependencies]
+bvm = {path = "bvm"}
+basm = {path = "basm"}
+isa = {path = "isa"}
+anyhow = "1.0.105"
+arbitrary-int = "2.2.0"
+clap = { version = "4.6.7", features = ["derive"] }
+num_enum = "0.7"
+pretty_assertions = "1.4.1"
+strum = "0.28.0"
+
+[[bin]]
+name = "brot"
+path = "src/main.rs"
+
 
 [profile.release]
 opt-level = 3
@@ -12,3 +34,7 @@ panic = 'unwind'
 incremental = false
 codegen-units = 16
 rpath = false
+
+[profile.dev]
+opt-level = 0
+debug = true

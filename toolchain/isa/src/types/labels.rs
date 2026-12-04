@@ -202,6 +202,7 @@ pub enum InstructionLabel
     EXTB,   //Extract from packed into register
     INSRTB, //Insert from register into packed
     DIV,
+    MOD,
 
     // I-type
     ADDI,
@@ -251,7 +252,7 @@ impl InstructionLabel
         match self
         {
             ADD | SUB | XOR | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC | MV | EXTB | INSRTB
-            | MAX | MIN | DIV => RTYPE,
+            | MAX | MIN | DIV | MOD => RTYPE,
 
             ADDI | SUBI | MULI | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | LI | LUI => ITYPE,
 
@@ -294,16 +295,14 @@ impl InstructionLabel
             SHLI => Ok(SHL),
             SEQI => Ok(SEQ),
             SLTI => Ok(SLT),
-            LI => Ok(LI),
-            LUI => Ok(LUI),
             MULI => Ok(MUL),
             LOADI => Ok(LOAD),
             STOREI => Ok(STORE),
             ADD | SUB | XOR | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC | MV | MAX | MIN
             | EXTB | INSRTB | CONVERT | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI
-            | VMINT_SI | LOAD | STORE | DIV =>
+            | VMINT_SI | LOAD | STORE | DIV | MOD | LI | LUI =>
             {
-                bail!("{} is not an I-type instruction to map from", <&str>::from(self));
+                bail!("'{}' is not an I-type instruction to map from or has no mapping", <&str>::from(self));
             }
         }
     }

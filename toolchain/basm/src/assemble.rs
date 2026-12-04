@@ -1,17 +1,34 @@
+use std::vec;
+
 use anyhow::{Result, anyhow, bail};
 use arbitrary_int::{u5, u23, u40};
 use isa::constants::*;
-use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct, TypeLabel, Word};
+use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct, TypeLabel, Word, WordAndComment};
 use isa::utils::*;
 
-pub enum VarArgRet
+use crate::SourceLine;
+
+pub enum InstructionsExpanded
 {
-    One(Word),
-    Two((Word, Word)),
-    Three((Word, Word, Word)),
+    Single(Word),
+    LiExpansion(Word, Word),
+    LiLuiExpansion(Word, Word, Word),
 }
 
-pub fn assemble_r_type(tokens: &TokenStruct) -> Result<VarArgRet>
+impl InstructionsExpanded
+{
+    pub fn to_vec(&self) -> Vec<Word>
+    {
+        match self
+        {
+            InstructionsExpanded::Single(word) => vec![*word],
+            InstructionsExpanded::LiExpansion(word1, word2) => vec![*word1, *word2],
+            InstructionsExpanded::LiLuiExpansion(word1, word2, word3) => vec![*word1, *word2, *word3],
+        }
+    }
+}
+
+pub fn assemble_r_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let encoding = match tokens.operands
     {
@@ -21,10 +38,10 @@ pub fn assemble_r_type(tokens: &TokenStruct) -> Result<VarArgRet>
         _ => unreachable!("Non R-type entered into R type field"),
     };
 
-    Ok(VarArgRet::One(encoding))
+    Ok(InstructionsExpanded::Single(encoding))
 }
 
-pub fn assemble_i_type(tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_i_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     // Split a 40-bit immediate into LI (bits 0–22) and LUI (bits 23–39) words
     fn split_full(rd: u5, full: u40, datatype: ImmTypeLabel) -> (Word, Word)
@@ -50,12 +67,12 @@ pub fn assemble_i_type(tokens: &TokenStruct) -> Result<VarArgRet>
                     bail!("Can't expand LUI value into two instructions. Please use LI instead.");
                 }
                 let (li, lui) = split_full(rd, full, imm.datatype);
-                Ok(VarArgRet::Two((li, lui)))
+                Ok(InstructionsExpanded::LiExpansion(li, lui))
             }
             _others =>
             {
                 let word = Word::construct_itype_2(tokens.label, rd, imm);
-                Ok(VarArgRet::One(word))
+                Ok(InstructionsExpanded::Single(word))
             }
         },
 
@@ -65,7 +82,7 @@ pub fn assemble_i_type(tokens: &TokenStruct) -> Result<VarArgRet>
             if let ImmVal::Short(_) = imm.imm_val
             {
                 let word = Word::construct_itype_3(tokens.label, rd, rs1, imm);
-                return Ok(VarArgRet::One(word));
+                return Ok(InstructionsExpanded::Single(word));
             }
 
             // Immediate is loaded into rd first, so rd == rs1 would clobber the source
@@ -82,75 +99,75 @@ pub fn assemble_i_type(tokens: &TokenStruct) -> Result<VarArgRet>
             if let ImmVal::Full(full) = imm.imm_val
             {
                 let (li, lui) = split_full(rd, full, imm.datatype);
-                Ok(VarArgRet::Three((li, lui, r_word)))
+                Ok(InstructionsExpanded::LiLuiExpansion(li, lui, r_word))
             }
             else
             {
                 let li = Word::construct_itype_2(InstructionLabel::LI, rd, imm);
-                Ok(VarArgRet::Two((li, r_word)))
+                Ok(InstructionsExpanded::LiExpansion(li, r_word))
             }
         }
 
         _others => Err(anyhow!("Non I-type entered into I-type assembler")),
     }
 }
-pub fn assemble_c_type(_instruction_tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_c_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let mut word = Word::default();
     word.tag = TypeLabel::INSTRUCTION;
-    Ok(VarArgRet::One(word))
+    Ok(InstructionsExpanded::Single(word))
 }
 
-pub fn assemble_s_type(_instruction_tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_s_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let mut word = Word::default();
     word.tag = TypeLabel::INSTRUCTION;
-    Ok(VarArgRet::One(word))
+    Ok(InstructionsExpanded::Single(word))
 }
 
-pub fn assemble_b_type(_instruction_tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_b_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let mut word = Word::default();
     word.tag = TypeLabel::INSTRUCTION;
-    Ok(VarArgRet::One(word))
+    Ok(InstructionsExpanded::Single(word))
 }
 
-pub fn assemble_u_type(_instruction_tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_u_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let mut word = Word::default();
     word.tag = TypeLabel::INSTRUCTION;
-    Ok(VarArgRet::One(word))
+    Ok(InstructionsExpanded::Single(word))
 }
 
-pub fn assemble_j_type(_instruction_tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_j_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let mut word = Word::default();
     word.tag = TypeLabel::INSTRUCTION;
-    Ok(VarArgRet::One(word))
+    Ok(InstructionsExpanded::Single(word))
 }
 
-pub fn assemble_l_type(_instruction_tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_l_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let mut word = Word::default();
     word.tag = TypeLabel::INSTRUCTION;
-    Ok(VarArgRet::One(word))
+    Ok(InstructionsExpanded::Single(word))
 }
 
-pub fn assemble_p_type(_instruction_tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_p_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let mut word = Word::default();
     word.tag = TypeLabel::INSTRUCTION;
-    Ok(VarArgRet::One(word))
+    Ok(InstructionsExpanded::Single(word))
 }
 
-pub fn assemble_q_type(_instruction_tokens: &TokenStruct) -> Result<VarArgRet>
+pub fn assemble_q_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     let mut word = Word::default();
     word.tag = TypeLabel::INSTRUCTION;
-    Ok(VarArgRet::One(word))
+    Ok(InstructionsExpanded::Single(word))
 }
 
-pub fn assemble(instruction: &str) -> Result<VarArgRet>
+pub fn assemble(instruction: &str) -> Result<InstructionsExpanded>
 {
     use isa::types::labels::InstructionGroup::*;
     let tokens: TokenStruct = super::tokenize_instruction(instruction)?;
@@ -177,55 +194,89 @@ pub fn assemble(instruction: &str) -> Result<VarArgRet>
     Ok(r)
 }
 
+#[derive(Debug, Clone)]
+pub struct ErrorMsg
+{
+    pub error_string: String,
+    pub line: usize,
+}
+
 //todo need to do a two pass. first pass assembles all instructions with immediates including branches,
 //todo 2nd pass needs to resolve branch labels.
-pub fn assemble_all(instruction_vector: &Vec<(String, usize)>) -> Result<Vec<String>, Vec<(String, usize)>>
+pub fn assemble_all(instruction_vector: &Vec<SourceLine>, put_comments: bool) -> Vec<WordAndComment>
 {
-    let mut output_buffer: Vec<String> = Vec::with_capacity(instruction_vector.len());
-    let mut error_vector: Vec<(String, usize)> = vec![];
+    let mut output_buffer: Vec<WordAndComment> = Vec::with_capacity(instruction_vector.len());
+    let mut error_vector: Vec<ErrorMsg> = vec![];
 
-    for (instruction_string, curr_line_num) in instruction_vector
+    for SourceLine { line_num, instruction: source_instruction_string } in instruction_vector
     {
-        let instruction_string_comment = format!("{}{}", r"\\", instruction_string);
-
-        let instruction_bin = match assemble(instruction_string)
+        let instruction_bin = match assemble(source_instruction_string.as_str())
         {
             Ok(r) => r,
             Err(e) =>
             {
-                error_vector.push((e.to_string(), *curr_line_num));
+                error_vector.push(ErrorMsg { error_string: e.to_string(), line: *line_num });
                 continue;
             }
         };
 
+        let mut push_to_vec = |word: Word, c: String| {
+            //let instruction_string_comment = format!("{}{}", r"\\", source_instruction_string);
+            let comment = if put_comments { Some(c) } else { None };
+            output_buffer.push(WordAndComment { word, comment });
+        };
+
+        let instruction_string_comment = format!(r"//{}", source_instruction_string);
+
+        use InstructionsExpanded::*;
         match instruction_bin
         {
-            VarArgRet::One(word) => output_buffer.push(format!("{:012X} {instruction_string_comment}", word.to_u64())),
-            VarArgRet::Two((word1, word2)) =>
+            Single(word) =>
             {
-                output_buffer.push(format!("{:012X} \\\\LI Expanded", word1.to_u64()));
-                output_buffer.push(format!(
-                    "{:012X} \\\\<- R-Type Equivalent of {}",
-                    word2.to_u64(),
-                    instruction_string_comment.strip_prefix(r"\\").unwrap_or(&instruction_string_comment)
-                ));
+                push_to_vec(word, instruction_string_comment);
+                //let comment = if put_comments { None } else { Some(format!("{instruction_string_comment}")) };
+                //output_buffer.push(WordAndComment { word, comment });
             }
-            VarArgRet::Three((word1, word2, word3)) =>
+            LiExpansion(word1, word2) =>
             {
-                output_buffer.push(format!("{:012X} \\\\Original LI Expanded term", word1.to_u64()));
-                output_buffer.push(format!("{:012X} \\\\<- Original LUI Expanded", word2.to_u64()));
-                output_buffer.push(format!(
-                    "{:012X} \\\\<- R-Type Equivalent of {}",
-                    word3.to_u64(),
-                    instruction_string_comment.strip_prefix(r"\\").unwrap_or(&instruction_string_comment)
-                ));
+                push_to_vec(word1, format!("{instruction_string_comment}: LI Expansion Term"));
+                push_to_vec(word2, format!("{instruction_string_comment}: R-type equivalent in expansion"));
+
+                //let comment = if put_comments { None } else { Some(r"\\LI Expansion Term".to_string()) };
+                //output_buffer.push(WordAndComment { word: word1, comment });
+
+                //let comment =
+                //    if put_comments { None } else { Some(r"\\R-type equivalent in LI Expansion".to_string()) };
+                //
+                //output_buffer.push(WordAndComment { word: word2, comment });
+            }
+            LiLuiExpansion(word1, word2, word3) =>
+            {
+                push_to_vec(word1, format!("{instruction_string_comment}: LI Expansion Term"));
+                push_to_vec(word2, format!("{instruction_string_comment}: LUI Expansion Term"));
+                push_to_vec(word3, format!("{instruction_string_comment}: R-type equivalent in expansion"));
+
+                //let comment = if put_comments { None } else { Some(r"\\LI Expansion Term".to_string()) };
+                //output_buffer.push(WordAndComment { word: word1, comment });
+                //
+                //let comment = if put_comments { None } else { Some(r"\\LUI Expansion Term".to_string()) };
+                //output_buffer.push(WordAndComment { word: word2, comment });
+                //
+                //let comment =
+                //    if put_comments { None } else { Some(r"\\R-type equivalent in LI+LUI Expansion".to_string()) };
+                //output_buffer.push(WordAndComment { word: word3, comment });
             }
         }
     }
 
     if !error_vector.is_empty()
     {
-        return Err(error_vector);
+        for ErrorMsg { error_string, line } in error_vector
+        {
+            eprintln!("Error on line {line:>10}: '{error_string}'")
+        }
+        eprintln!("ASSEMBLY FAILED");
+        std::process::exit(1);
     }
-    Ok(output_buffer)
+    output_buffer
 }

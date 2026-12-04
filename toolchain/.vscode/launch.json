@@ -6,85 +6,25 @@
     "configurations": [
     
         {
-            "name": "Debug unit tests in library 'isa'",
-            "type": "lldb",
-            "request": "launch",
-            "cargo": {
-                "args": [
-                    "test",
-                    "--package=isa"
-                ]
-            }
-        },
-        {
-            "name": "Debug unit tests in library 'bvm'",
-            "type": "lldb",
-            "request": "launch",
-            "cargo": {
-                "args": [
-                    "test",
-                    "--package=bvm"
-                ]
-            }
-        },
-        {
-            "name": "Debug executable 'bvm'",
+            "name": "Debug executable 'brot'",
             "type": "lldb",
             "request": "launch",
             "cargo": {
                 "args": [
                     "run",
-                    "--bin=bvm",
-                    "--package=bvm"
+                    "--bin=brot"
                 ]
             },
-            "args": []
+            "args": ["run", "a.bvm"]
         },
         {
-            "name": "Debug unit tests in executable 'bvm'",
+            "name": "Debug unit tests in executable 'brot'",
             "type": "lldb",
             "request": "launch",
             "cargo": {
                 "args": [
                     "test",
-                    "--bin=bvm",
-                    "--package=bvm"
-                ]
-            }
-        },
-        {
-            "name": "Debug unit tests in library 'basm'",
-            "type": "lldb",
-            "request": "launch",
-            "cargo": {
-                "args": [
-                    "test",
-                    "--package=basm"
-                ]
-            }
-        },
-        {
-            "name": "Debug executable 'basm'",
-            "type": "lldb",
-            "request": "launch",
-            "cargo": {
-                "args": [
-                    "run",
-                    "--bin=basm",
-                    "--package=basm"
-                ]
-            },
-            "args": ["-o", "basm/test-outputs/big.bvm", "basm/test-inputs/big.basm"]
-        },
-        {
-            "name": "Debug unit tests in executable 'basm'",
-            "type": "lldb",
-            "request": "launch",
-            "cargo": {
-                "args": [
-                    "test",
-                    "--bin=basm",
-                    "--package=basm"
+                    "--bin=brot"
                 ]
             }
         }
