@@ -26,3 +26,9 @@ log.txt
 # macOS
 .DS_Store
 target/
+
+#other
+trace*.txt
+profile.json*
+toolchain/a.txt
+toolchain/test-files/pi3.basm

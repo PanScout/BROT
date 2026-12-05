@@ -856,12 +856,12 @@ pub fn div(a: &Word, b: &Word) -> Result<AluResult>
 }
 //Converts the Word a to the type b.
 // Example CONVERT R3, R2, UINT
-pub(crate) fn convert(a: &Word, b: TypeLabel) -> Result<AluResult>
+pub(crate) fn convert(_a: &Word, _b: TypeLabel) -> Result<AluResult>
 {
     todo!();
 }
 
-pub(crate) fn r#mod(a: &Word, b: &Word) -> Result<AluResult>
+pub(crate) fn r#mod(_a: &Word, _b: &Word) -> Result<AluResult>
 {
     todo!()
 }

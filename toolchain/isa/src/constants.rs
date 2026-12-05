@@ -33,7 +33,7 @@ impl BitRange
         (self.hi - self.low + 1) as u64
     }
 }
-
+pub const COMMENT_STR: &str = r"//";
 pub const MAX_GPR_INDEX: usize = 31;
 
 pub const TAG_FIELD: BitRange = BitRange::new(45, 40);

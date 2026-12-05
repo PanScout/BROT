@@ -336,7 +336,7 @@ impl WordAndComment
 {
     pub fn to_hex(&self, encoding: EncodingType) -> String
     {
-        assert_ne!(encoding, EncodingType::Bin, "Bin encoding in to_hex() call");
+        //assert_ne!(encoding, EncodingType::Bin, "Bin encoding in to_hex() call");
         let comment = self.clone().comment.unwrap_or_default();
         if encoding == EncodingType::Hex
         {

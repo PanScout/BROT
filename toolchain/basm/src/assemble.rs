@@ -226,7 +226,8 @@ pub fn assemble_all(instruction_vector: &Vec<SourceLine>, put_comments: bool) ->
             output_buffer.push(WordAndComment { word, comment });
         };
 
-        let instruction_string_comment = format!(r"//{}", source_instruction_string);
+        let instruction_string_comment =
+            if put_comments { format!(r"//{}", source_instruction_string) } else { String::default() };
 
         use InstructionsExpanded::*;
         match instruction_bin
@@ -239,32 +240,38 @@ pub fn assemble_all(instruction_vector: &Vec<SourceLine>, put_comments: bool) ->
             }
             LiExpansion(word1, word2) =>
             {
-                push_to_vec(word1, format!("{instruction_string_comment}: LI Expansion Term"));
-                push_to_vec(word2, format!("{instruction_string_comment}: R-type equivalent in expansion"));
-
-                //let comment = if put_comments { None } else { Some(r"\\LI Expansion Term".to_string()) };
-                //output_buffer.push(WordAndComment { word: word1, comment });
-
-                //let comment =
-                //    if put_comments { None } else { Some(r"\\R-type equivalent in LI Expansion".to_string()) };
-                //
-                //output_buffer.push(WordAndComment { word: word2, comment });
+                let (li_comment, r_comment) = if put_comments
+                {
+                    (
+                        format!("{instruction_string_comment}: LI Expansion Term"),
+                        format!("{instruction_string_comment}: R-type equivalent in expansion"),
+                    )
+                }
+                else
+                {
+                    (String::default(), String::default())
+                };
+                push_to_vec(word1, li_comment);
+                push_to_vec(word2, r_comment);
             }
             LiLuiExpansion(word1, word2, word3) =>
             {
-                push_to_vec(word1, format!("{instruction_string_comment}: LI Expansion Term"));
-                push_to_vec(word2, format!("{instruction_string_comment}: LUI Expansion Term"));
-                push_to_vec(word3, format!("{instruction_string_comment}: R-type equivalent in expansion"));
+                let (li_comment, lui_comment, r_comment) = if put_comments
+                {
+                    (
+                        format!("{instruction_string_comment}: LI Expansion Term"),
+                        format!("{instruction_string_comment}: LUI Expansion Term"),
+                        format!("{instruction_string_comment}: R-type equivalent in expansion"),
+                    )
+                }
+                else
+                {
+                    (String::default(), String::default(), String::default())
+                };
 
-                //let comment = if put_comments { None } else { Some(r"\\LI Expansion Term".to_string()) };
-                //output_buffer.push(WordAndComment { word: word1, comment });
-                //
-                //let comment = if put_comments { None } else { Some(r"\\LUI Expansion Term".to_string()) };
-                //output_buffer.push(WordAndComment { word: word2, comment });
-                //
-                //let comment =
-                //    if put_comments { None } else { Some(r"\\R-type equivalent in LI+LUI Expansion".to_string()) };
-                //output_buffer.push(WordAndComment { word: word3, comment });
+                push_to_vec(word1, li_comment);
+                push_to_vec(word2, lui_comment);
+                push_to_vec(word3, r_comment);
             }
         }
     }

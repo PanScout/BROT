@@ -1,6 +1,10 @@
 #[cfg(test)]
 mod emulator_tests;
 
+use std::fs::File;
+use std::io::BufWriter;
+use std::io::Write;
+
 use arbitrary_int::{u5, u40};
 
 use isa::constants::*;
@@ -269,15 +273,30 @@ pub fn execute_code(
     vm: &mut BvmState,
     input_instructions: Vec<Word>,
     print_range: std::range::Range<usize>,
-    to_trace: bool,
-) -> Result<Option<String>>
+    trace_file_name: &Option<String>,
+) -> Result<()>
 {
-    let mut trace_buf = String::with_capacity(print_range.iter().len() * 3600);
+    //let mut trace_buf = String::with_capacity(0);
+    let mut trace_writer = if let Some(trace_name) = trace_file_name
+    {
+        println!("Writing to trace file '{trace_name}'..");
+        Some(BufWriter::with_capacity(1 << 20, File::create(trace_name)?))
+    }
+    else
+    {
+        None
+    };
 
-    let print_status = |vm: &BvmState, pc: usize, trace_buf: &mut String| -> Result<()> {
-        if print_range.contains(&pc) && to_trace
+    let mut trace_buf = String::with_capacity(3600);
+    let mut write_status_to_trace = |vm: &BvmState, pc: &usize, trace_file_name: &Option<String>| -> Result<()> {
+        trace_buf.clear();
+        if print_range.contains(&pc) && trace_file_name.is_some()
         {
-            vm.print_status(trace_buf)?;
+            if let Some(writer) = trace_writer.as_mut()
+            {
+                vm.print_status(&mut trace_buf)?;
+                writeln!(writer, "{trace_buf}")?;
+            }
         }
         Ok(())
     };
@@ -285,18 +304,19 @@ pub fn execute_code(
     while vm.pc < input_instructions.len()
     {
         let tokens = input_instructions[vm.pc].disassemble()?;
-        print_status(vm, vm.pc, &mut trace_buf)?;
+        write_status_to_trace(vm, &vm.pc, trace_file_name)?;
         //hex_to_instr_word(&input_instructions[vm.pc]).context("Could not convert hex to word")?.disassemble()?;
         step(vm, &tokens).map_err(|e| anyhow!("error of '{e}' at  PC:'{}'", vm.pc))?;
     }
 
-    print_status(vm, vm.pc, &mut trace_buf)?;
+    write_status_to_trace(vm, &vm.pc, trace_file_name)?;
 
-    if trace_buf.is_empty() || !to_trace
+    if let Some(writer) = trace_writer.as_mut()
     {
-        return Ok(None);
+        writer.flush()?;
     }
-    return Ok(Some(trace_buf));
+
+    return Ok(());
 
     //Ok(())
 }

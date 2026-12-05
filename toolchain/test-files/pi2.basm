@@ -1,0 +1,116 @@
+// ======== PI in Q7_32 via Gauss-Legendre (AGM) ========
+LI   R1, 2.0:Q7_32;
+LI   R2, 1.5:Q7_32;
+LI   R3, 0.5:Q7_32;
+
+// R5 = b0 = 1/sqrt(2):  y = y*(1.5 - y*y), seed 0.75
+LI   R5, 0.75:Q7_32;
+MUL  R11, R5, R5;
+SUB  R11, R2, R11;
+MUL  R5, R5, R11;
+MUL  R11, R5, R5;
+SUB  R11, R2, R11;
+MUL  R5, R5, R11;
+MUL  R11, R5, R5;
+SUB  R11, R2, R11;
+MUL  R5, R5, R11;
+MUL  R11, R5, R5;
+SUB  R11, R2, R11;
+MUL  R5, R5, R11;
+MUL  R11, R5, R5;
+SUB  R11, R2, R11;
+MUL  R5, R5, R11;
+
+// Side check: R14 = sqrt(2), R15 = sqrt(2)^2
+MUL  R14, R1, R5;
+MUL  R15, R14, R14;
+
+// a0 = 1, t0 = 1/4, p0 = 1
+LI   R4, 1.0:Q7_32;
+LI   R6, 0.25:Q7_32;
+LI   R7, 1.0:Q7_32;
+
+// ---------- AGM iteration 1 ----------
+MUL  R8, R4, R5;                 // x = a*b
+SUB  R12, R4, R5;
+MUL  R12, R12, R3;               // d = (a-b)/2
+SUB  R4, R4, R12;                // a = a - d
+MUL  R11, R12, R12;
+MUL  R11, R11, R7;
+SUB  R6, R6, R11;                // t = t - p*d^2
+MUL  R7, R7, R1;                 // p = 2p
+MUL  R9, R8, R3;                 // h = x/2
+LI   R10, 1.1875:Q7_32;          // y ~ 1/sqrt(x):  y = y*(1.5 - h*y*y)
+MUL  R11, R10, R10;
+MUL  R11, R11, R9;
+SUB  R11, R2, R11;
+MUL  R10, R10, R11;
+MUL  R11, R10, R10;
+MUL  R11, R11, R9;
+SUB  R11, R2, R11;
+MUL  R10, R10, R11;
+MUL  R11, R10, R10;
+MUL  R11, R11, R9;
+SUB  R11, R2, R11;
+MUL  R10, R10, R11;
+MUL  R11, R10, R10;
+MUL  R11, R11, R9;
+SUB  R11, R2, R11;
+MUL  R10, R10, R11;
+MUL  R5, R8, R10;                // b = x * (1/sqrt(x)) = sqrt(x)
+
+// ---------- AGM iteration 2 ----------
+MUL  R8, R4, R5;
+SUB  R12, R4, R5;
+MUL  R12, R12, R3;
+SUB  R4, R4, R12;
+MUL  R11, R12, R12;
+MUL  R11, R11, R7;
+SUB  R6, R6, R11;
+MUL  R7, R7, R1;
+MUL  R9, R8, R3;
+LI   R10, 1.1875:Q7_32;
+MUL  R11, R10, R10;
+MUL  R11, R11, R9;
+SUB  R11, R2, R11;
+MUL  R10, R10, R11;
+MUL  R11, R10, R10;
+MUL  R11, R11, R9;
+SUB  R11, R2, R11;
+MUL  R10, R10, R11;
+MUL  R11, R10, R10;
+MUL  R11, R11, R9;
+SUB  R11, R2, R11;
+MUL  R10, R10, R11;
+MUL  R11, R10, R10;
+MUL  R11, R11, R9;
+SUB  R11, R2, R11;
+MUL  R10, R10, R11;
+MUL  R5, R8, R10;
+
+// ---------- AGM iteration 3 (a and t only) ----------
+SUB  R12, R4, R5;
+MUL  R12, R12, R3;
+SUB  R4, R4, R12;
+MUL  R11, R12, R12;
+MUL  R11, R11, R7;
+SUB  R6, R6, R11;
+
+// R10 = 1/t  (seed 4.375)
+LI   R10, 4.375:Q7_32;
+MUL  R11, R6, R10;
+SUB  R11, R1, R11;
+MUL  R10, R10, R11;
+MUL  R11, R6, R10;
+SUB  R11, R1, R11;
+MUL  R10, R10, R11;
+MUL  R11, R6, R10;
+SUB  R11, R1, R11;
+MUL  R10, R10, R11;
+MUL  R11, R6, R10;
+SUB  R11, R1, R11;
+MUL  R10, R10, R11;
+
+// R13 = pi = a^2 / t
+MUL  R13, R4, R4;
+MUL  R13, R13, R10;

@@ -68,11 +68,6 @@ pub fn hex_to_instr_word(hex: &str) -> Result<Word>
     Ok(ret)
 }
 
-pub fn bin_array_to_instr_word(bin: [u8; 6]) -> Result<Word>
-{
-    todo!()
-}
-
 pub fn signed_to_u40_form(x: i64) -> u40
 {
     u40::masked_new(x)

@@ -3,10 +3,9 @@ use super::*;
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum EncodingType
 {
-    #[default]
     HexC,
+    #[default]
     Hex,
-    Bin,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]

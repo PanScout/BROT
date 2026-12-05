@@ -1,5 +1,3 @@
-use std::{env, range::Range};
-
 use anyhow::{Result, anyhow, bail, ensure};
 use basm::read_and_clean_input;
 use isa::{
@@ -10,6 +8,7 @@ use isa::{
     },
     utils::hex_to_instr_word,
 };
+use std::{env, range::Range};
 
 const HELP_MESSAGE: &str = r"brot - Toolchain for the BROT ISA. Includes assembler and emulator.
 
@@ -73,7 +72,7 @@ impl Default for BvmArgs
     }
 }
 
-fn read_bvm_hex_to_strings(input: &String) -> Result<Vec<Word>>
+fn read_bvm_hex_to_strings(input: &str) -> Result<Vec<Word>>
 {
     const HEX_LENGTH: usize = 12;
     let mut string_bin: Vec<String> = std::fs::read_to_string(input)
@@ -106,36 +105,8 @@ fn read_bvm_hex_to_strings(input: &String) -> Result<Vec<Word>>
 fn run_bvm(word_vector: Vec<Word>, pc_range: Range<usize>, trace_file_name: &Option<String>) -> Result<()>
 {
     let mut vm: bvm::BvmState = bvm::BvmState::default();
-    let to_trace_flag = trace_file_name.is_some();
-    let trace_string = match bvm::execute_code(&mut vm, word_vector, pc_range, to_trace_flag)
-    {
-        Ok(t) =>
-        {
-            println!("PROGRAM FINISHED!");
-            t
-        }
-        Err(e) =>
-        {
-            panic!("Could not finish program due to {e}")
-        }
-    };
-    match trace_string
-    {
-        Some(t) =>
-        {
-            assert!(
-                trace_file_name.is_some(),
-                "Has a trace string even though no file name for the trace was provided. BUG!"
-            );
-            let file_name = trace_file_name.clone().unwrap();
-            println!("Writing trace to '{}'", file_name);
-            std::fs::write(file_name, t)?;
-        }
-        None =>
-        {
-            println!("No trace provided, exiting");
-        }
-    }
+    bvm::execute_code(&mut vm, word_vector, pc_range, trace_file_name)?;
+    println!("PROGRAM FINISHED!");
     Ok(())
 }
 //Run a basm file straight to tracing.
@@ -164,13 +135,7 @@ fn asm_invocation_parse(mut args: Vec<String>) -> Result<BasmArgs>
     {
         match word.as_str()
         {
-            "-h" => arg_struct.output_encoding = EncodingType::Hex,
-            "-hc" => arg_struct.output_encoding = EncodingType::HexC,
-            "-b" =>
-            {
-                arg_struct.output_encoding = EncodingType::Bin;
-                todo!("Binary encoding not implemented yet!");
-            }
+            "-c" => arg_struct.output_encoding = EncodingType::HexC,
             "-o" =>
             {
                 let output_file_name = args.pop().ok_or_else(|| anyhow!("No output file name provided with -o!"))?;
@@ -298,7 +263,7 @@ fn main() -> Result<()>
     let args: Vec<String> = env::args().skip(1).collect();
     let argc = args.len();
     ensure!(!args.is_empty(), "No args supplied, exiting.\n{HELP_MESSAGE}");
-    ensure!(argc >= 2, "Invalid number of args, got '{}' expected at least 2.\nPlease refer to -h", argc);
+    ensure!(argc >= 1, "Invalid number of args, got '{}' expected at least 1.\nPlease refer to -h", argc);
 
     match args[0].to_lowercase().as_str()
     {

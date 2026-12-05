@@ -11,6 +11,7 @@ use isa::types::InstructionGroup::{ITYPE, RTYPE};
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use smallvec::SmallVec;
 
 #[derive(Debug, Clone)]
 pub struct SourceLine
@@ -21,54 +22,50 @@ pub struct SourceLine
 
 pub fn read_and_clean_input(input_path: &str) -> Result<Vec<SourceLine>>
 {
-    let source_string = std::fs::read_to_string(input_path)?;
-    let mut ret: Vec<SourceLine> = Vec::new();
+    let mut source_string = std::fs::read_to_string(input_path)?;
+    source_string.make_ascii_uppercase();
 
     let file_as_vec: Vec<SourceLine> = source_string
         .lines()
-        .map(|s| s.to_ascii_uppercase().trim().to_string())
+        .map(|s| s.trim())
         .enumerate()
         .map(|(b, a)| (a, b + 1))
-        .map(|(mut s, l)| {
-            s.truncate(s.find(r"//").unwrap_or(s.len()));
-            (s.trim().to_string(), l)
+        .map(|(s, l)| {
+            let s = s.split_once(r"//").unwrap_or((s, "")).0.trim();
+            (s, l)
         })
-        .filter(|(s, _l)| !s.is_empty() || !(s.chars().all(char::is_whitespace)))
-        .filter(|(s, _l)| s != ";")
-        .map(|(s, l)| SourceLine { line_num: l, instruction: s })
+        .filter(|(s, _l)| !(*s).is_empty() || !((*s).chars().all(char::is_whitespace)))
+        .filter(|(s, _l)| *s != ";")
+        .map(|(s, l)| (s.strip_suffix(";").unwrap_or(s), l))
+        .map(|(s, l)| SourceLine { line_num: l, instruction: s.to_string() })
         .collect();
 
-    ensure!(!file_as_vec.is_empty(), "File is empty or just comments!");
+    ensure!(!&file_as_vec.is_empty(), "File is empty or just comments!");
 
     if let Some(line) = file_as_vec.iter().find(|l| !l.instruction.is_ascii())
     {
         bail!("File contains a non-ASCII character on line {}", line.line_num);
     }
 
-    for SourceLine { instruction, line_num } in file_as_vec
+    for SourceLine { instruction, line_num } in &file_as_vec
     {
         if instruction.starts_with('#')
         {
             bail!("Line {line_num}: includes not implemented yet");
         }
-
-        let line: String = match instruction.strip_suffix(";")
-        {
-            Some(s) => s.trim().to_string(),
-            None => bail!("Line {line_num} is missing semicolon!"),
-        };
-
-        assert!(!line.is_empty());
-        ret.push(SourceLine { instruction: line, line_num });
+        assert!(!instruction.is_empty());
     }
 
-    Ok(ret)
+    Ok(file_as_vec)
 }
 //Break the string form of an instruction into a struct of enums and ints.
 
 pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
 {
-    fn parse_register_r(s: &String) -> Result<u5>
+    use smallvec::SmallVec;
+    const MAX_OP_COUNT: usize = VALID_OP_COUNTS[2];
+
+    fn parse_register_r(s: &str) -> Result<u5>
     {
         let reg: u5 = u5::try_new(
             s.strip_suffix(',')
@@ -90,13 +87,13 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
     let instruction_label = InstructionLabel::from_str(mnemonic)
         .map_err(|e| anyhow!("Couldn't convert label to instruction due to {e}"))?;
 
-    let operands: Vec<String> = if rest.contains("[") && rest.contains("]")
+    let operands: SmallVec<[&str; MAX_OP_COUNT]> = if rest.contains("[") && rest.contains("]")
     {
         if let Some(idx) = rest.find("[")
         {
-            let mut before_packed: Vec<String> =
-                rest[0..idx].split_whitespace().map(|s| s.trim().to_ascii_uppercase()).collect();
-            let after_packed: String = rest[idx..].to_string();
+            let mut before_packed: SmallVec<[&str; MAX_OP_COUNT]> =
+                rest[0..idx].split_whitespace().map(|s| s.trim()).collect();
+            let after_packed: &str = &rest[idx..];
             before_packed.push(after_packed);
             before_packed
         }
@@ -107,7 +104,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
     }
     else
     {
-        rest.split_whitespace().map(|s| s.trim().to_ascii_uppercase()).collect()
+        rest.split_whitespace().map(|s| s.trim()).collect()
     };
 
     let op_count = operands.len();
@@ -134,7 +131,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
             ITYPE =>
             {
                 ensure!(op_count == 2, "Parsed an invalid number of operands. Got {} expected 2", op_count);
-                let imm: Imm = process_imm(operands[1].as_str())?;
+                let imm: Imm = process_imm(operands[1])?;
                 TokenStruct { label: instruction_label, group: ITYPE, operands: Operands::IType2 { rd, imm } }
             }
             _ => todo!(),
@@ -152,7 +149,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
             {
                 ensure!(op_count == 3, "Parsed an invalid number of operands. Got {} expected 3", op_count);
                 let rs1: u5 = parse_register_r(&operands[1])?;
-                let imm: Imm = process_imm(operands[2].as_str())?;
+                let imm: Imm = process_imm(operands[2])?;
                 TokenStruct { label: instruction_label, group: ITYPE, operands: Operands::IType3 { rd, rs1, imm } }
             }
             _others => todo!(),
@@ -206,14 +203,13 @@ fn check_tokens(token: &TokenStruct) -> Result<()>
 }
 pub fn process_imm(imm_str: &str) -> Result<Imm>
 {
-    let imm_spilt_str: Vec<&str> = imm_str.split(":").map(|s| s.strip_suffix(";").unwrap_or(s)).collect();
+    let imm_spilt_str: SmallVec<[&str; 2]> = imm_str.split(':').map(|s| s.strip_suffix(";").unwrap_or(s)).collect();
 
-    if imm_spilt_str.len() == 1
-    {
-        bail!(
-            "Immediate did not spilt, does not contain type annotation or does not contain \":\"\nImmediate seen was:\n{imm_str}\nand was spilt into\n {imm_spilt_str:?}",
-        );
-    }
+    ensure!(
+        imm_spilt_str.len() == 2,
+        "Immediate did not spilt properly, does not contain type annotation or does not contain ':'. Immediate seen was '{imm_str}' and was spilt into '{imm_spilt_str:?}' with a length of {}",
+        imm_spilt_str.len()
+    );
 
     let imm_type: ImmTypeLabel =
         ImmTypeLabel::from_str(imm_spilt_str[1]).map_err(|e| anyhow!("Couldn't convert immediate type due to {e}"))?;
@@ -246,17 +242,14 @@ pub fn process_imm(imm_str: &str) -> Result<Imm>
     let parse_ipacked = || -> Result<u64> {
         // 5,4,3,2,1
         let mut ret = 0u64;
-        let mut packed_vals: Vec<String> = imm_str.split(',').map(|s| s.trim().to_string()).collect();
-
-        if packed_vals.len() != 5
-        {
-            bail!("Packed value contains too few lanes {} instead of 5", packed_vals.len());
-        }
-
-        packed_vals[0] =
-            packed_vals[0].strip_prefix("[").context("No opening brace for packed immediate.")?.to_string();
-        packed_vals[4] =
-            packed_vals[4].strip_suffix("]").context("No closing brace for packed immediate.")?.to_string();
+        let mut packed_vals: SmallVec<[&str; 4]> = imm_str.split(',').map(|s| s.trim()).collect();
+        ensure!(
+            packed_vals.len() == 5,
+            "Signed packed did not parse properly got {} lanes instead of 5",
+            packed_vals.len()
+        );
+        packed_vals[0] = packed_vals[0].strip_prefix('[').context("No opening brace for packed immediate.")?;
+        packed_vals[4] = packed_vals[4].strip_suffix(']').context("No closing brace for packed immediate.")?;
 
         for (i, v) in packed_vals.iter().enumerate()
         {
@@ -272,17 +265,15 @@ pub fn process_imm(imm_str: &str) -> Result<Imm>
     let parse_upacked = || -> Result<u64> {
         // 5,4,3,2,1
         let mut ret = 0u64;
-        let mut packed_vals: Vec<String> = imm_str.split(',').map(|s| s.trim().to_string()).collect();
+        let mut packed_vals: SmallVec<[&str; 5]> = imm_str.split(',').map(|s| s.trim()).collect();
+        ensure!(
+            packed_vals.len() == 5,
+            "Unsigned packed did not parse properly got {} lanes instead of 5",
+            packed_vals.len()
+        );
 
-        if packed_vals.len() != 5
-        {
-            bail!("Packed value contains too few lanes {} instead of 5", packed_vals.len());
-        }
-
-        packed_vals[0] =
-            packed_vals[0].strip_prefix("[").context("No opening brace for packed immediate.")?.to_string();
-        packed_vals[4] =
-            packed_vals[4].strip_suffix("]").context("No closing brace for packed immediate.")?.to_string();
+        packed_vals[0] = packed_vals[0].strip_prefix('[').context("No opening brace for packed immediate.")?;
+        packed_vals[4] = packed_vals[4].strip_suffix(']').context("No closing brace for packed immediate.")?;
 
         for (i, v) in packed_vals.iter().enumerate()
         {

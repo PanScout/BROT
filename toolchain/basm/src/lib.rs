@@ -3,13 +3,13 @@ mod test_cases;
 
 mod string_handling;
 
-use isa::types::{EncodingType, Word, WordAndComment};
+use isa::types::Word;
 pub use string_handling::*;
 
 mod assemble;
 pub use assemble::*;
 
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
 
 pub fn assemble_single_instruction(instruction: &str) -> Result<Vec<Word>>
 {

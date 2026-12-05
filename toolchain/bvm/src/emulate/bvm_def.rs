@@ -48,6 +48,16 @@ impl BvmState
 
     pub fn print_status(&self, trace_string: &mut String) -> Result<()>
     {
+        const BORDER: &str = concat!(
+            "================",
+            "================",
+            "================",
+            "================",
+            "================",
+            "================",
+        );
+        const _: () = assert!(BORDER.len() == 96);
+
         fn frac_bits(tag: TypeLabel) -> Option<u32>
         {
             use TypeLabel::*;
@@ -91,14 +101,13 @@ impl BvmState
             }
         }
         writeln!(trace_string, "\n\n")?;
-        let border = "=".repeat(96);
-        writeln!(trace_string, "{border}")?;
+        writeln!(trace_string, "{BORDER}")?;
         writeln!(
             trace_string,
             "‖ PC: {:>20} ‖ SAT: {} WRAP: {} ‖",
             self.pc, self.status.sat as u8, self.status.wrap as u8
         )?;
-        writeln!(trace_string, "{border}")?;
+        writeln!(trace_string, "{BORDER}")?;
         for i in 0..=MAX_GPR_INDEX
         {
             let w = self.read_gpr(u5::new(i as u8));
@@ -112,7 +121,7 @@ impl BvmState
                 format_value(w.tag, raw)
             )?;
         }
-        writeln!(trace_string, "{border}\n")?;
+        writeln!(trace_string, "{BORDER}\n")?;
         Ok(())
     }
 }
