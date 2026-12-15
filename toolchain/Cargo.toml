@@ -1,17 +1,23 @@
-#[workspace]
-#members = ["isa", "bvm", "basm"]
-#resolver = "3"
+[workspace]
+members = ["isa", "bvm", "basm"]
+default-members = [".", "isa", "bvm", "basm"]
+resolver = "3"
+
+#[workspace.package]
+#rust-version = "1.100"
+
 
 [package]
 name = "brot"
 version = "0.1.0"
+rust-version = "1.100"
 description = "ISA toolchain for the BROT ISA"
 edition = "2024"
 
 [dependencies]
-bvm = {path = "bvm"}
-basm = {path = "basm"}
-isa = {path = "isa"}
+bvm = { path = "bvm" }
+basm = { path = "basm" }
+isa = { path = "isa" }
 anyhow = "1.0.105"
 arbitrary-int = "2.2.0"
 num_enum = "0.7"

@@ -1,10 +1,12 @@
 use std::vec;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, ensure};
 use arbitrary_int::{u5, u23, u40};
 use isa::constants::*;
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct, TypeLabel, Word, WordAndComment};
 use isa::utils::*;
+
+use owo_colors::OwoColorize;
 
 use crate::SourceLine;
 
@@ -35,7 +37,7 @@ pub fn assemble_r_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
         Operands::RType4 { rd, rs1, rs2, rs3 } => Word::construct_rtype_4(tokens.label, rd, rs1, rs2, rs3),
         Operands::RType3 { rd, rs1, rs2 } => Word::construct_rtype_3(tokens.label, rd, rs1, rs2),
         Operands::RType2 { rd, rs1 } => Word::construct_rtype_2(tokens.label, rd, rs1),
-        _ => unreachable!("Non R-type entered into R type field"),
+        Operands::IType3 { .. } | Operands::IType2 { .. } => unreachable!("Non R-type entered into R type field"),
     };
 
     Ok(InstructionsExpanded::Single(encoding))
@@ -62,14 +64,14 @@ pub fn assemble_i_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
         {
             ImmVal::Full(full) =>
             {
-                if tokens.label == InstructionLabel::LUI
-                {
-                    bail!("Can't expand LUI value into two instructions. Please use LI instead.");
-                }
+                ensure!(
+                    tokens.label != InstructionLabel::LUI,
+                    "Can't expand LUI value into two instructions. Please use LI instead."
+                );
                 let (li, lui) = split_full(rd, full, imm.datatype);
                 Ok(InstructionsExpanded::LiExpansion(li, lui))
             }
-            _others =>
+            _others @ ImmVal::Short(_) | _others @ ImmVal::Long(_) =>
             {
                 let word = Word::construct_itype_2(tokens.label, rd, imm);
                 Ok(InstructionsExpanded::Single(word))
@@ -86,12 +88,10 @@ pub fn assemble_i_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
             }
 
             // Immediate is loaded into rd first, so rd == rs1 would clobber the source
-            if rd == rs1
-            {
-                bail!(
-                    "When destination and source registers are equal (R{rd} = R{rs1}) it cannot be broken into a LI/LUI pair. Please load into a register before hand and use an R-type instruction."
-                );
-            }
+            ensure!(
+                rd != rs1,
+                "When destination and source registers are equal (R{rd} = R{rs1}) it cannot be broken into a LI/LUI pair. Please load into a register before hand and use an R-type instruction."
+            );
 
             // rd = rs1 op rd, where rd now holds the immediate
             let r_word = Word::construct_rtype_3(tokens.label.itype_to_rtype_equivalent()?, rd, rs1, rd);
@@ -108,7 +108,10 @@ pub fn assemble_i_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
             }
         }
 
-        _others => Err(anyhow!("Non I-type entered into I-type assembler")),
+        _others @ Operands::RType4 { .. } | _others @ Operands::RType3 { .. } | _others @ Operands::RType2 { .. } =>
+        {
+            Err(anyhow!("Non I-type entered into I-type assembler"))
+        }
     }
 }
 pub fn assemble_c_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
@@ -127,8 +130,7 @@ pub fn assemble_s_type(_instruction_tokens: &TokenStruct) -> Result<Instructions
 
 pub fn assemble_b_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
-    let mut word = Word::default();
-    word.tag = TypeLabel::INSTRUCTION;
+    let word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
     Ok(InstructionsExpanded::Single(word))
 }
 
@@ -170,9 +172,9 @@ pub fn assemble_q_type(_instruction_tokens: &TokenStruct) -> Result<Instructions
 pub fn assemble(instruction: &str) -> Result<InstructionsExpanded>
 {
     use isa::types::labels::InstructionGroup::*;
-    let tokens: TokenStruct = super::tokenize_instruction(instruction)?;
-
-    let instruction_bin = match tokens.group
+    let tokens: TokenStruct = super::tokenize_instruction(instruction)
+        .with_context(|| format!("Could not tokenize instruction '{instruction}'"))?;
+    match tokens.group
     {
         RTYPE => assemble_r_type(&tokens),
         CTYPE => assemble_c_type(&tokens),
@@ -188,10 +190,12 @@ pub fn assemble(instruction: &str) -> Result<InstructionsExpanded>
         VITYPE => todo!(),
         MITYPE => todo!(),
         MRTYPE => todo!(),
-    };
+    }
+    .with_context(|| format!("Could not assemble instruction '{instruction}' of group {}", tokens.group))
 
-    let r = instruction_bin?;
-    Ok(r)
+    //Ok(instruction_bin)
+    //let r = instruction_bin?;
+    //Ok(r)
 }
 
 #[derive(Debug, Clone)]
@@ -203,19 +207,19 @@ pub struct ErrorMsg
 
 //todo need to do a two pass. first pass assembles all instructions with immediates including branches,
 //todo 2nd pass needs to resolve branch labels.
-pub fn assemble_all(instruction_vector: &Vec<SourceLine>, put_comments: bool) -> Vec<WordAndComment>
+pub fn assemble_all(instruction_vector: &[SourceLine], put_comments: bool) -> Result<Vec<WordAndComment>>
 {
     let mut output_buffer: Vec<WordAndComment> = Vec::with_capacity(instruction_vector.len());
-    let mut error_vector: Vec<ErrorMsg> = vec![];
+    let mut error_vector: Vec<ErrorMsg> = Vec::with_capacity(100);
 
     for SourceLine { line_num, instruction: source_instruction_string } in instruction_vector
     {
-        let instruction_bin = match assemble(source_instruction_string.as_str())
+        let instruction_bin = match assemble(source_instruction_string)
         {
             Ok(r) => r,
             Err(e) =>
             {
-                error_vector.push(ErrorMsg { error_string: e.to_string(), line: *line_num });
+                error_vector.push(ErrorMsg { error_string: format!("{e:?}"), line: *line_num });
                 continue;
             }
         };
@@ -280,10 +284,9 @@ pub fn assemble_all(instruction_vector: &Vec<SourceLine>, put_comments: bool) ->
     {
         for ErrorMsg { error_string, line } in error_vector
         {
-            eprintln!("Error on line {line:>10}: '{error_string}'")
+            eprintln!("{} {}: {error_string}\n\n", "Error on line".red().bold(), line.red().bold());
         }
-        eprintln!("ASSEMBLY FAILED");
-        std::process::exit(1);
+        return Err(anyhow!("ASSEMBLY FAILED"));
     }
-    output_buffer
+    Ok(output_buffer)
 }

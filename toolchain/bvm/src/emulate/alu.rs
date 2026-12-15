@@ -7,6 +7,7 @@ use arbitrary_int::prelude::*;
 use arbitrary_int::{i40, u40};
 use isa::constants::*;
 
+use isa::types::TypeGroup;
 use isa::types::TypeLabel;
 use isa::types::Word;
 
@@ -19,7 +20,7 @@ pub type AluResult = (Word, BvmFlags);
 
 fn ensure_same_tag(a: &Word, b: &Word) -> Result<()>
 {
-    ensure!(a.tag == b.tag, "Tags of a and b don't match in ALU: {} and {}", <&str>::from(a.tag), <&str>::from(b.tag));
+    ensure!(a.tag == b.tag, "Tags of a and b don't match in ALU: {} and {}", a.tag, b.tag);
     Ok(())
 }
 
@@ -39,24 +40,12 @@ pub fn add(a: &Word, b: &Word) -> Result<AluResult>
         }
         UMOD =>
         {
-            let (data, sat_flag) = a.data.overflowing_add(b.data);
+            let (data, mod_flag) = a.data.overflowing_add(b.data);
             let y_word = Word { tag: a.tag, data };
-            Ok((y_word, BvmFlags::ModularWrap(sat_flag)))
+            Ok((y_word, BvmFlags::ModularWrap(mod_flag)))
         }
-        UPACKED =>
-        {
-            let mut y = Word { tag: a.tag, data: u40::masked_new(0) };
-
-            for i in 0..=4
-            {
-                let a: u8 = a.get_upacked(i);
-                let b: u8 = b.get_upacked(i);
-                let sum: u8 = a.saturating_add(b);
-                y.set_upacked(sum, i);
-            }
-
-            Ok((y, BvmFlags::Null()))
-        }
+        UPACKED => Ok((a.apply_to_lane_unsigned(b, u8::saturating_add), BvmFlags::Null())),
+        SPACKED => Ok((a.apply_to_lane_signed(b, i8::saturating_add), BvmFlags::Null())),
         SINT | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 =>
         {
             let a_val = a.get_i40();
@@ -77,22 +66,9 @@ pub fn add(a: &Word, b: &Word) -> Result<AluResult>
 
             Ok((y_word, BvmFlags::ModularWrap(sat_flag)))
         }
-        SPACKED =>
-        {
-            let mut y: Word = Word { tag: a.tag, data: u40::masked_new(0) };
-
-            for i in 0..=4
-            {
-                let a: i8 = a.get_spacked(i);
-                let b: i8 = b.get_spacked(i);
-                let sum: i8 = a.saturating_add(b);
-                y.set_spacked(sum, i);
-            }
-            Ok((y, BvmFlags::Null()))
-        }
         FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
         {
-            bail!("{} is not valid for arithmetic", <&str>::from(a.tag))
+            bail!("{} is not valid for arithmetic", a.tag)
         }
     }
 }
@@ -115,20 +91,8 @@ pub fn sub(a: &Word, b: &Word) -> Result<AluResult>
             let wrap = a.data.checked_sub(b.data).is_none();
             Ok((Word { data: a.data.wrapping_sub(b.data), tag: a.tag }, BvmFlags::ModularWrap(wrap)))
         }
-        UPACKED =>
-        {
-            let mut y: Word = Word { tag: a.tag, data: u40::masked_new(0) };
-
-            for i in 0..=4
-            {
-                //Extract each of the 5 bytes
-                let a: u8 = a.get_upacked(i);
-                let b: u8 = b.get_upacked(i);
-                let diff: u8 = a.saturating_sub(b);
-                y.set_upacked(diff, i);
-            }
-            Ok((y, BvmFlags::Null()))
-        }
+        UPACKED => Ok((a.apply_to_lane_unsigned(b, u8::saturating_sub), BvmFlags::Null())),
+        SPACKED => Ok((a.apply_to_lane_signed(b, i8::saturating_sub), BvmFlags::Null())),
         SINT | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 =>
         {
             let a_val = a.get_i40();
@@ -147,23 +111,9 @@ pub fn sub(a: &Word, b: &Word) -> Result<AluResult>
             let y_val = u40::masked_new(a_val.wrapping_sub(b_val));
             Ok((Word { tag: a.tag, data: y_val }, BvmFlags::ModularWrap(wrap)))
         }
-        SPACKED =>
-        {
-            let mut y: Word = Word { tag: a.tag, data: u40::masked_new(0) };
-
-            for i in 0..=4
-            {
-                //Extract each of the 5 bytes
-                let a: i8 = a.get_spacked(i);
-                let b: i8 = b.get_spacked(i);
-                let diff: i8 = a.saturating_sub(b);
-                y.set_spacked(diff, i);
-            }
-            Ok((y, BvmFlags::Null()))
-        }
         FREE | BOOL | INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT =>
         {
-            bail!("{} is not valid for arithmetic", <&str>::from(a.tag));
+            bail!("{} is not valid for arithmetic", a.tag);
         }
     }
 }
@@ -177,7 +127,7 @@ pub fn xor(a: &Word, b: &Word) -> Result<AluResult>
     }
     else
     {
-        bail!("{} is not an arithmetic type. Can't perform XOR", <&str>::from(a.tag));
+        bail!("{} is not an arithmetic type. Can't perform XOR", a.tag);
     }
 }
 
@@ -191,7 +141,7 @@ pub fn or(a: &Word, b: &Word) -> Result<AluResult>
     }
     else
     {
-        bail!("{} is not an arithmetic type. Can't perform OR", <&str>::from(a.tag));
+        bail!("{} is not an arithmetic type. Can't perform OR", a.tag);
     }
 }
 
@@ -205,7 +155,7 @@ pub fn and(a: &Word, b: &Word) -> Result<AluResult>
     }
     else
     {
-        bail!("{} is not an arithmetic type. Can't perform AND", <&str>::from(a.tag));
+        bail!("{} is not an arithmetic type. Can't perform AND", a.tag);
     }
 }
 pub fn shl(a: &Word, b: &Word) -> Result<AluResult>
@@ -213,7 +163,7 @@ pub fn shl(a: &Word, b: &Word) -> Result<AluResult>
     ensure!(
         INTEGRAL_TYPES.contains(&b.tag) && !b.is_signed(),
         "Trying to shift by {} which is non-integer type and/or signed",
-        <&str>::from(b.tag)
+        b.tag
     );
 
     if ARIMETHIC_TYPES.contains(&a.tag)
@@ -222,7 +172,7 @@ pub fn shl(a: &Word, b: &Word) -> Result<AluResult>
             let ret = b.data;
             if ret > u40::new(39)
             {
-                return Ok((Word { tag: a.tag, data: u40::new(0) }, BvmFlags::Null()));
+                return Ok((Word { tag: a.tag, data: ZERO }, BvmFlags::Null()));
             }
             ret
         };
@@ -231,12 +181,12 @@ pub fn shl(a: &Word, b: &Word) -> Result<AluResult>
         {
             if shift_amount > u40::new(7)
             {
-                return Ok((Word { tag: a.tag, data: u40::new(0) }, BvmFlags::Null()));
+                return Ok((Word { tag: a.tag, data: ZERO }, BvmFlags::Null()));
             }
 
             let mut y: Word = Word { tag: a.tag, data: u40::masked_new(0) };
 
-            for i in 0..=4
+            for i in 0..PACKED_LANES
             {
                 let a_val = a.get_upacked(i).shl(shift_amount.value() as u32);
                 y.set_upacked(a_val, i);
@@ -247,12 +197,12 @@ pub fn shl(a: &Word, b: &Word) -> Result<AluResult>
         {
             if shift_amount > u40::new(7)
             {
-                return Ok((Word { tag: a.tag, data: u40::new(0) }, BvmFlags::Null()));
+                return Ok((Word { tag: a.tag, data: ZERO }, BvmFlags::Null()));
             }
 
             let mut y: Word = Word { tag: a.tag, data: u40::masked_new(0) };
 
-            for i in 0..=4
+            for i in 0..PACKED_LANES
             {
                 let a_val = a.get_spacked(i).shl(shift_amount.value() as u32);
                 y.set_spacked(a_val, i);
@@ -265,7 +215,7 @@ pub fn shl(a: &Word, b: &Word) -> Result<AluResult>
     }
     else
     {
-        bail!("{} is not an arimethic type. Can't perform SHL", <&str>::from(a.tag));
+        bail!("{} is not an arimethic type. Can't perform SHL", a.tag);
     }
 }
 
@@ -274,7 +224,7 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
     ensure!(
         INTEGRAL_TYPES.contains(&b.tag) && !b.is_signed(),
         "Trying to shift by {} which is non-integer type and/or signed",
-        <&str>::from(b.tag)
+        b.tag
     );
 
     let shift_amount: u40 = {
@@ -286,7 +236,7 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
                 // negative: -1 (all ones)
                 return Ok((Word { tag: a.tag, data: u40::MAX }, BvmFlags::Null()));
             }
-            return Ok((Word { tag: a.tag, data: u40::new(0) }, BvmFlags::Null()));
+            return Ok((Word { tag: a.tag, data: ZERO }, BvmFlags::Null()));
         }
         ret
     };
@@ -301,7 +251,7 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
 
                 if shift_amount > u40::new(7)
                 {
-                    for i in 0..=4
+                    for i in 0..PACKED_LANES
                     {
                         let lane: i8 = if a.get_spacked(i) < 0 { -1 } else { 0 };
                         y.set_spacked(lane, i);
@@ -309,7 +259,7 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
                     return Ok((y, BvmFlags::Null()));
                 }
 
-                for i in 0..=4
+                for i in 0..PACKED_LANES
                 {
                     let a_val = a.get_spacked(i).shr(shift_amount.value() as u32);
                     y.set_spacked(a_val, i);
@@ -328,12 +278,12 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
             {
                 if shift_amount > u40::new(7)
                 {
-                    return Ok((Word { tag: a.tag, data: u40::new(0) }, BvmFlags::Null()));
+                    return Ok((Word { tag: a.tag, data: ZERO }, BvmFlags::Null()));
                 }
 
                 let mut y: Word = Word { tag: a.tag, data: u40::masked_new(0) };
 
-                for i in 0..=4
+                for i in 0..PACKED_LANES
                 {
                     let a_val = a.get_upacked(i).shr(shift_amount.value() as u32);
                     y.set_upacked(a_val, i);
@@ -349,7 +299,7 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
     }
     else
     {
-        bail!("{} is not an arimethic type. Can't perform SHR", <&str>::from(a.tag));
+        bail!("{} is not an arimethic type. Can't perform SHR", a.tag);
     }
 }
 
@@ -425,35 +375,15 @@ pub fn mul(a: &Word, b: &Word) -> Result<(Word, BvmFlags)>
                 let (y, overflow) = a_signed.overflowing_mul(b_signed);
 
                 let data = u40::masked_new(y.value() as u64);
-                Ok((Word { tag: a.tag, data }, BvmFlags::Saturated(overflow)))
+                Ok((Word { tag: a.tag, data }, BvmFlags::ModularWrap(overflow)))
             }
             Q31_8 => fixed_mul(a, b, 8),
             Q23_16 => fixed_mul(a, b, 16),
             Q19_20 => fixed_mul(a, b, 20),
             Q15_24 => fixed_mul(a, b, 24),
             Q7_32 => fixed_mul(a, b, 32),
-            UPACKED =>
-            {
-                let mut y = Word { tag: a.tag, ..Default::default() };
-
-                for i in 0..=4
-                {
-                    let val = a.get_upacked(i).saturating_mul(b.get_upacked(i));
-                    y.set_upacked(val, i);
-                }
-                Ok((y, BvmFlags::Saturated(false)))
-            }
-            SPACKED =>
-            {
-                let mut y = Word { tag: a.tag, ..Default::default() };
-
-                for i in 0..=4
-                {
-                    let val = a.get_spacked(i).saturating_mul(b.get_spacked(i));
-                    y.set_spacked(val, i);
-                }
-                Ok((y, BvmFlags::Saturated(false)))
-            }
+            UPACKED => Ok((a.apply_to_lane_unsigned(b, u8::saturating_mul), BvmFlags::Null())),
+            SPACKED => Ok((a.apply_to_lane_signed(b, i8::saturating_mul), BvmFlags::Null())),
             BOOL => bail!("Non arimethic type. Cannot perform mul on bool"),
             INSTRUCTION | VIEWB | VIEWBW | VIEWL | FREE | INERT => panic!("Wrong control flow, system instructions"),
         }
@@ -464,30 +394,70 @@ pub fn mul(a: &Word, b: &Word) -> Result<(Word, BvmFlags)>
     }
 }
 
+// Multipies a * b and returns the upper bits [79:40]
+// Inputs: a and b must tags of the same type, the result is of the same type.
 pub fn mulh(a: &Word, b: &Word) -> Result<AluResult>
 {
     use isa::types::labels::TypeLabel::*;
     ensure_same_tag(a, b)?;
     match a.tag
     {
-        FREE => todo!(),
-        UINT => todo!(),
-        UMOD => todo!(),
-        UPACKED => todo!(),
-        BOOL => todo!(),
-        SINT => todo!(),
-        SMOD => todo!(),
-        Q31_8 => todo!(),
-        Q23_16 => todo!(),
-        Q15_24 => todo!(),
-        Q7_32 => todo!(),
-        SPACKED => todo!(),
-        INSTRUCTION => todo!(),
-        VIEWB => todo!(),
-        VIEWBW => todo!(),
-        VIEWL => todo!(),
-        INERT => todo!(),
-        Q19_20 => todo!(),
+        UINT | UMOD =>
+        {
+            let a_val = u80::new(a.get_u40().value() as u128);
+            let b_val = u80::new(b.get_u40().value() as u128);
+            let y_upper: u40 = u40::masked_new(a_val.saturating_mul(b_val) >> 40);
+            let y = Word { tag: a.tag, data: y_upper };
+            Ok((y, BvmFlags::Null()))
+        }
+        SINT | SMOD =>
+        {
+            let a_val = i80::new(a.get_i40().value() as i128);
+            let b_val = i80::new(b.get_i40().value() as i128);
+            let y_upper: u40 = u40::masked_new(a_val.saturating_mul(b_val) >> 40);
+            let y = Word { tag: a.tag, data: y_upper };
+            Ok((y, BvmFlags::Null()))
+        }
+        UPACKED =>
+        {
+            let mut y = Word { tag: a.tag, ..Default::default() };
+
+            for i in 0..PACKED_LANES
+            {
+                let a_val: u16 = a.get_upacked(i) as u16;
+                let b_val: u16 = b.get_upacked(i) as u16;
+                let y_upper: u8 = u8::masked_new(a_val.saturating_mul(b_val) >> 8);
+                y.set_upacked(y_upper, i);
+            }
+
+            Ok((y, BvmFlags::Null()))
+        }
+        SPACKED =>
+        {
+            let mut y = Word { tag: a.tag, ..Default::default() };
+
+            for i in 0..PACKED_LANES
+            {
+                let a_val: i16 = a.get_spacked(i) as i16;
+                let b_val: i16 = b.get_spacked(i) as i16;
+                let y_upper: i8 = i8::masked_new(a_val.saturating_mul(b_val) >> 8);
+                y.set_spacked(y_upper, i);
+            }
+
+            Ok((y, BvmFlags::Null()))
+        }
+        Q31_8 | Q23_16 | Q15_24 | Q7_32 | Q19_20 =>
+        {
+            bail!("Q format {} is not valid for MULH, use MUL", a.tag);
+        }
+        BOOL =>
+        {
+            bail!("BOOL is not valid for MULH");
+        }
+        INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT | FREE =>
+        {
+            bail!("{} is a system type you cannot do arimethic on it.", a.tag)
+        }
     }
 }
 
@@ -497,49 +467,68 @@ pub fn mac(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
 {
     use isa::types::labels::TypeLabel::*;
     ensure_same_tag(a, b)?;
+    ensure_same_tag(b, c)?;
     match a.tag
     {
         UINT | SINT =>
         {
-            let (mult, _sat_flag) = mul(a, b)?;
-            let (sum, sat_flag) = add(&mult, c)?;
+            let (mult, sat_flag_mul) = mul(a, b)?;
+            let (sum, sat_flag_add) = add(&mult, c)?;
+            let sat_flag = match (sat_flag_add, sat_flag_mul)
+            {
+                (BvmFlags::Saturated(a), BvmFlags::Saturated(b)) => BvmFlags::Saturated(a || b),
+                _others => unreachable!("You should not be here"),
+            };
+
             Ok((sum, sat_flag))
         }
         UMOD | SMOD =>
         {
-            let (mult, _mod_flag) = mul(a, b)?;
-            let (sum, mod_flag) = add(&mult, c)?;
+            let (mult, mod_flag_mul) = mul(a, b)?;
+            let (sum, mod_flag_add) = add(&mult, c)?;
+            let mod_flag = match (mod_flag_add, mod_flag_mul)
+            {
+                (BvmFlags::ModularWrap(a), BvmFlags::ModularWrap(b)) => BvmFlags::ModularWrap(a || b),
+                _others => unreachable!("You should not be here. Flag was {:?}", _others),
+            };
             Ok((sum, mod_flag))
         }
         Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 =>
         {
-            let (mult, _sat_flag) = mul(a, b)?;
-            let (sum, sat_flag) = add(&mult, c)?;
+            let (mult, sat_flag_mul) = mul(a, b)?;
+            let (sum, sat_flag_add) = add(&mult, c)?;
+            let sat_flag = match (sat_flag_add, sat_flag_mul)
+            {
+                (BvmFlags::Saturated(a), BvmFlags::Saturated(b)) => BvmFlags::Saturated(a || b),
+                _others => unreachable!("You should not be here"),
+            };
             Ok((sum, sat_flag))
         }
-        SPACKED => todo!(),
-        UPACKED => todo!(),
+        SPACKED => todo!("Make this into a Frutgier Aero Instruction later"),
+        UPACKED => todo!("Make this into a Frutgier Aero Instruction later"),
         BOOL => bail!("Bool is not a valid type for MAC!"),
         //
-        FREE | INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT => unreachable!("System Types! in MAC?"),
+        FREE | INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT =>
+        {
+            bail!("{} is not an arithmetic type. Can't perform MAC", a.tag)
+        }
     }
 }
 
 pub fn not(a: &Word) -> Result<AluResult>
 {
     use isa::types::labels::TypeLabel::*;
-
     match a.tag
     {
         BOOL =>
         {
             if a.data.value() == 0
             {
-                Ok((Word { tag: a.tag, data: u40::new(1) }, BvmFlags::Null()))
+                Ok((Word { tag: a.tag, data: ONE }, BvmFlags::Null()))
             }
             else if a.data.value() == 1
             {
-                Ok((Word { tag: a.tag, data: u40::new(0) }, BvmFlags::Null()))
+                Ok((Word { tag: a.tag, data: ZERO }, BvmFlags::Null()))
             }
             else
             {
@@ -552,7 +541,7 @@ pub fn not(a: &Word) -> Result<AluResult>
         }
         FREE | INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT =>
         {
-            panic!("System type, wrong control flow into NOT alu function.")
+            bail!("{} is not an arithmetic type. Can't perform NOT", a.tag);
         }
     }
 }
@@ -561,32 +550,32 @@ pub fn neg(a: &Word) -> Result<AluResult>
 {
     use isa::types::labels::TypeLabel::*;
 
-    ensure!(a.is_signed(), "Trying to negate an unsigned type {}", <&str>::from(a.tag));
+    ensure!(a.is_signed(), "Trying to negate an unsigned type {}", a.tag);
 
     match a.tag
     {
         BOOL =>
         {
-            ensure!(a.data == u40::new(0) || a.data == u40::new(1));
+            ensure!(a.data == ZERO || a.data == ONE);
             Ok((Word { tag: a.tag, data: !a.data }, BvmFlags::Null()))
         }
         SINT | SMOD | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 =>
         {
-            Ok((Word { tag: a.tag, data: u40::new(0).wrapping_sub(a.data) }, BvmFlags::Null()))
+            Ok((Word { tag: a.tag, data: u40::masked_new(a.get_i40().wrapping_neg()) }, BvmFlags::Null()))
         }
         SPACKED =>
         {
-            let mut y = Word { tag: SPACKED, data: u40::new(0) };
-            for i in 0..=4
+            let mut y = Word { tag: SPACKED, data: ZERO };
+            for i in 0..PACKED_LANES
             {
-                let val = !a.get_spacked(i) - 1;
+                let val = !a.get_spacked(i) + 1;
                 y.set_spacked(val, i);
             }
             Ok((y, BvmFlags::Null()))
         }
         UINT | UMOD | UPACKED | INSTRUCTION | VIEWB | VIEWBW | VIEWL | FREE | INERT =>
         {
-            bail!("Invalid type for negation: {}", <&str>::from(a.tag));
+            bail!("Invalid type for negation: {}", a.tag);
         }
     }
 }
@@ -603,7 +592,7 @@ pub fn slt(a: &Word, b: &Word) -> Result<AluResult>
         SINT | SMOD | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 => a.get_i40() < b.get_i40(),
         UPACKED | SPACKED | FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
         {
-            bail!("{} is not valid for comparison", <&str>::from(a.tag))
+            bail!("{} is not valid for comparison", a.tag)
         }
     };
 
@@ -624,7 +613,7 @@ pub fn seq(a: &Word, b: &Word) -> Result<AluResult>
         }
         FREE | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
         {
-            bail!("{} is not valid for comparison", <&str>::from(a.tag))
+            bail!("{} is not valid for comparison", a.tag)
         }
     };
 
@@ -649,7 +638,7 @@ pub fn max(a: &Word, b: &Word) -> Result<AluResult>
         {
             let mut y = Word { tag: a.tag, data: u40::masked_new(0) };
 
-            for i in 0..=4
+            for i in 0..PACKED_LANES
             {
                 let a: u8 = a.get_upacked(i);
                 let b: u8 = b.get_upacked(i);
@@ -662,7 +651,7 @@ pub fn max(a: &Word, b: &Word) -> Result<AluResult>
         {
             let mut y = Word { tag: a.tag, data: u40::masked_new(0) };
 
-            for i in 0..=4
+            for i in 0..PACKED_LANES
             {
                 let a: i8 = a.get_spacked(i);
                 let b: i8 = b.get_spacked(i);
@@ -673,7 +662,7 @@ pub fn max(a: &Word, b: &Word) -> Result<AluResult>
         }
         FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
         {
-            bail!("{} is not valid for arithmetic", <&str>::from(a.tag))
+            bail!("{} is not valid for arithmetic", a.tag)
         }
     }
 }
@@ -696,7 +685,7 @@ pub fn min(a: &Word, b: &Word) -> Result<AluResult>
         {
             let mut y = Word { tag: a.tag, data: u40::masked_new(0) };
 
-            for i in 0..=4
+            for i in 0..PACKED_LANES
             {
                 let a: u8 = a.get_upacked(i);
                 let b: u8 = b.get_upacked(i);
@@ -709,7 +698,7 @@ pub fn min(a: &Word, b: &Word) -> Result<AluResult>
         {
             let mut y = Word { tag: a.tag, data: u40::masked_new(0) };
 
-            for i in 0..=4
+            for i in 0..PACKED_LANES
             {
                 let a: i8 = a.get_spacked(i);
                 let b: i8 = b.get_spacked(i);
@@ -721,7 +710,7 @@ pub fn min(a: &Word, b: &Word) -> Result<AluResult>
 
         FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
         {
-            bail!("{} is not valid for arithmetic", <&str>::from(a.tag))
+            bail!("{} is not valid for arithmetic", a.tag)
         }
     }
 }
@@ -733,25 +722,19 @@ c value to insert  UMOD/UINT/SINT/SMOD
 */
 pub fn insert_byte(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
 {
-    const INDEX_RANGE: std::ops::RangeInclusive<u64> = 0..=4;
+    const INDEX_RANGE: std::ops::RangeInclusive<u64> = 0..=PACKED_LANES;
     use isa::types::TypeLabel::*;
-    ensure!(
-        a.tag == UPACKED || a.tag == SPACKED,
-        "Trying to insert into packed but is not packed is {}",
-        <&str>::from(a.tag)
-    );
-    ensure!(
-        b.tag == UMOD || b.tag == UINT,
-        "Trying to index packed by non UMOD/UNIT type, got {}",
-        <&str>::from(b.tag)
-    );
+
+    ensure!(a.tag == UPACKED || a.tag == SPACKED, "Trying to insert into packed but is not packed is {}", a.tag);
+    ensure!(b.tag == UMOD || b.tag == UINT, "Trying to index packed by non UMOD/UNIT type, got {}", b.tag);
     ensure!(
         INDEX_RANGE.contains(&b.data.value()),
         "Index is out of range: {} for extracting into a {}",
         b.data.value(),
-        <&str>::from(UPACKED)
+        UPACKED
     );
-    ensure!(INTEGRAL_TYPES.contains(&c.tag), "Trying to insert by non Intergrals type, gpt {}", <&str>::from(c.tag));
+    ensure!(INTEGRAL_TYPES.contains(&c.tag), "Trying to insert by non Intergrals type, gpt {}", c.tag);
+
     match a.tag
     {
         UPACKED =>
@@ -760,7 +743,7 @@ pub fn insert_byte(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
                 U8_RANGE.contains(&c.data.value()),
                 "Value is out of range: '{}' for inserting into a '{}'",
                 c.data.value(),
-                <&str>::from(UPACKED)
+                UPACKED
             );
             let mut ret = *a;
             ret.set_upacked(c.data.value().try_into().unwrap(), b.data.value());
@@ -772,14 +755,14 @@ pub fn insert_byte(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
                 I8_RANGE.contains(&(c.get_i40().value())),
                 "Value is out of range: {} for inserting into a {}",
                 c.data.value(),
-                <&str>::from(SPACKED)
+                SPACKED
             );
             let mut ret = *a;
             ret.set_spacked(c.get_i40().value() as i8, b.data.value());
             Ok((ret, Null()))
         }
         FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW | VIEWL
-        | INSTRUCTION | INERT => panic!("Panic in insert_bytes"),
+        | INSTRUCTION | INERT => bail!("{} is not valid for insert bytes.", a.tag),
     }
 }
 
@@ -791,24 +774,18 @@ y output: UINT
 
 pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
 {
-    const INDEX_RANGE: std::ops::RangeInclusive<u64> = 0..=4;
+    const INDEX_RANGE: std::ops::RangeInclusive<u64> = 0..=PACKED_LANES;
     use isa::types::TypeLabel::*;
 
-    ensure!(
-        a.tag == UPACKED || a.tag == SPACKED,
-        "Trying to insert into packed but is not packed is {}",
-        <&str>::from(a.tag)
-    );
-    ensure!(
-        b.tag == UMOD || b.tag == UINT,
-        "Trying to index packed by non UMOD/UNIT type, got {}",
-        <&str>::from(b.tag)
-    );
+    ensure!(a.tag == UPACKED || a.tag == SPACKED, "Trying to insert into packed but is not packed is {}", a.tag);
+
+    ensure!(b.tag == UMOD || b.tag == UINT, "Trying to index packed by non UMOD/UNIT type, got {}", b.tag);
+
     ensure!(
         INDEX_RANGE.contains(&b.data.value()),
         "Index is out of range: {} for extracting into a {}",
         b.data.value(),
-        <&str>::from(UPACKED)
+        UPACKED
     );
 
     match a.tag
@@ -821,47 +798,132 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
         }
         SPACKED =>
         {
-            let y: u40 = u40::new(a.get_upacked(b.data.value()).into());
-            let y_word = Word { tag: UINT, data: y };
+            let y: u40 = u40::masked_new(a.get_spacked(b.data.value()));
+            let y_word = Word { tag: SINT, data: y };
             Ok((y_word, Null()))
         }
         FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW | VIEWL
-        | INSTRUCTION | INERT => todo!(),
+        | INSTRUCTION | INERT => bail!("{} is not valid for extract bytes.", a.tag),
     }
 }
-/// Performs division a/b. Types must be the same for this. Returns the quotient minus remainder for intergral types and for fixed types it returns
-/// just the normal divison to the corresponding fixed types precision. Does not work with bools,
-///
-pub fn div(a: &Word, b: &Word) -> Result<AluResult>
-{
-    use isa::types::TypeLabel::*;
-    ensure_same_tag(a, b)?;
-    match a.tag
-    {
-        FREE => todo!(),
-        UINT => todo!(),
-        SINT => todo!(),
-        UMOD => todo!(),
-        SMOD => todo!(),
-        UPACKED => todo!(),
-        SPACKED => todo!(),
-        Q31_8 => todo!(),
-        Q23_16 => todo!(),
-        Q19_20 => todo!(),
-        Q15_24 => todo!(),
-        Q7_32 => todo!(),
-        BOOL => todo!(),
-        VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT => unreachable!("The unreachable reached in div?"),
-    }
-}
-//Converts the Word a to the type b.
-// Example CONVERT R3, R2, UINT
-pub(crate) fn convert(_a: &Word, _b: TypeLabel) -> Result<AluResult>
-{
-    todo!();
-}
-
-pub(crate) fn r#mod(_a: &Word, _b: &Word) -> Result<AluResult>
+/// Performs division a/b. Types must be the same for this. Returns the dividend floored. so 5/2 = 2.
+/// Type equality is enforced
+pub fn div(_a: &Word, _b: &Word) -> Result<AluResult>
 {
     todo!()
+}
+pub fn rem(_a: &Word, _b: &Word) -> Result<AluResult>
+{
+    todo!()
+}
+
+//Converts the Word a to the type b.
+// Example CONVERT R3, R2, UINT
+pub fn convert(source_word: &Word, b: &Word) -> Result<AluResult>
+{
+    const SINT: (bool, bool) = (true, true);
+    const SMOD: (bool, bool) = (true, false);
+    const UINT: (bool, bool) = (false, true);
+    const UMOD: (bool, bool) = (false, false);
+
+    use isa::TypeGroup::*;
+    let (source_type, target_type) = (source_word.tag, b.get_convert_target_label()?);
+    let (source_group, target_group) = (TypeGroup::try_from(source_type)?, TypeGroup::try_from(target_type)?);
+    let mut converted_word = Word { tag: target_type, ..Default::default() };
+    let source_data = source_word.data;
+
+    match (source_group, target_group)
+    {
+        (Fixed { frac: frac_a }, Fixed { frac: frac_b }) =>
+        {
+            let shift_amount = (frac_a as i32) - (frac_b as i32);
+            if shift_amount < 0
+            {
+                converted_word.data = source_word.data << shift_amount.abs();
+            }
+            else
+            {
+                converted_word.data = source_word.data >> shift_amount;
+            }
+            Ok((converted_word, BvmFlags::Null()))
+        }
+        (Fixed { frac }, Integral { signed: _, sat: _ }) =>
+        {
+            converted_word.data = source_word.data >> frac;
+            Ok((converted_word, BvmFlags::Null()))
+        }
+        (Fixed { frac: _ }, Packed { signed: _ }) =>
+        {
+            bail!("Cannot Fixed type {source_type} to packed type {target_type}")
+        }
+        (Fixed { frac: _ }, Bool) =>
+        {
+            if source_word.data == ZERO
+            {
+                converted_word.data = ZERO
+            }
+            else
+            {
+                converted_word.data = ONE
+            }
+            Ok((converted_word, BvmFlags::Null()))
+        }
+        (Fixed { frac: _ }, Free) | (Fixed { frac: _ }, Inert) =>
+        {
+            converted_word.data = ZERO;
+            Ok((converted_word, BvmFlags::Null()))
+        }
+        (Integral { signed, sat }, Fixed { frac }) => match (signed, sat)
+        {
+            SINT =>
+            {
+                todo!()
+            }
+            SMOD => todo!(),
+            UINT =>
+            {
+                let buff: u128 = (source_data.value() as u128) << (frac as u128);
+                let sat = (buff >> 40) > 0;
+                let buff = buff.min(u40::MAX.value() as u128);
+                converted_word.data = u40::masked_new(buff);
+                Ok((converted_word, BvmFlags::Saturated(sat)))
+            }
+            UMOD =>
+            {
+                let buff: u128 = (source_data.value() as u128) << (frac as u128);
+                let wrapped = (buff >> 40) > 0;
+                converted_word.data = u40::masked_new(buff);
+                Ok((converted_word, BvmFlags::ModularWrap(wrapped)))
+            }
+        },
+        (Integral { signed: _signed_a, sat: _sat_a }, Integral { signed: _signed_b, sat: _sat_b }) => todo!(),
+        (Integral { signed: _signed_a, sat: _ }, Packed { signed: _signed_b }) => todo!(),
+        (Integral { signed: _, sat: _ }, Bool) => todo!(),
+        (Integral { signed: _, sat: _ }, Free) => todo!(),
+        (Integral { signed: _, sat: _ }, Inert) => todo!(),
+        (Packed { signed: _ }, Fixed { frac: _ }) => todo!(),
+        (Packed { signed: _signed_a }, Integral { signed: _signed_b, sat: _ }) => todo!(),
+        (Packed { signed: _signed_a }, Packed { signed: _signed_b }) => todo!(),
+        (Packed { signed: _ }, Bool) => todo!(),
+        (Packed { signed: _ }, Free) => todo!(),
+        (Packed { signed: _ }, Inert) => todo!(),
+        (Bool, Fixed { frac: _ }) => todo!(),
+        (Bool, Integral { signed: _, sat: _ }) => todo!(),
+        (Bool, Packed { signed: _ }) => todo!(),
+        (Bool, Bool) => todo!(),
+        (Bool, Free) => todo!(),
+        (Bool, Inert) => todo!(),
+        (Free, Fixed { frac: _ }) => todo!(),
+        (Free, Integral { signed: _, sat: _ }) => todo!(),
+        (Free, Packed { signed: _ }) => todo!(),
+        (Free, Bool) => todo!(),
+        (Free, Free) => todo!(),
+        (Free, Inert) => todo!(),
+        (Inert, Fixed { frac: _ }) => todo!(),
+        (Inert, Integral { signed: _, sat: _ }) => todo!(),
+        (Inert, Packed { signed: _ }) => todo!(),
+        (Inert, Bool) => todo!(),
+        (Inert, Free) => todo!(),
+        (Inert, Inert) => todo!(),
+    }
 }

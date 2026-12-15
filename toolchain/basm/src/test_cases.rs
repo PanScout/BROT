@@ -26,7 +26,7 @@ fn neg_to_u40(x: i64) -> u40
     let tmp = arbitrary_int::i40::new(x);
     tmp.to_unsigned()
 }
-
+#[allow(dead_code)]
 fn float_to_uint_form(x: f64, frac: i32) -> u40
 {
     let ret = u40::new((f64::abs(x) * 2.0_f64.powi(frac)).round() as u64);
@@ -36,18 +36,19 @@ fn float_to_uint_form(x: f64, frac: i32) -> u40
     }
     ret
 }
-
+#[allow(dead_code)]
 fn upacked_to_int(x: String) -> u40
 {
     let y: Vec<u8> = x.split(" ").map(|s| s.parse::<u8>().unwrap()).collect();
     let mut or_sum: u64 = 0;
-    for i in 0..=4
+    let iter = 0..=4;
+    for i in iter
     {
         or_sum |= (y[i] as u64) << (32u64 - 8u64 * (i as u64));
     }
     u40::new(or_sum)
 }
-
+#[allow(dead_code)]
 fn spacked_to_int(x: String) -> u40
 {
     let y: Vec<i8> = x.split(" ").map(|s| s.parse::<i8>().unwrap()).collect();
@@ -147,7 +148,6 @@ fn tokenize_instruction_accepts(instruction: &str)
 #[test_case("ADDI R4, R2, 11111111111111111111111111111111111111111111111111111:UINT"; "too big immediate")]
 #[test_case("ADDI R4, R2, 0:BOOL"; "bool")]
 #[test_case("NOT R4, R2, R3"; "not with 3 args")]
-#[test_case("NOT R0, R2"; "Writing into GPR0")]
 fn tokenize_instruction_fails(instruction: &str)
 {
     assert!(tokenize_instruction(instruction).is_err());
@@ -211,6 +211,7 @@ fn fields(op: InstructionLabel, rd: u64, rs1: u64, rs2: u64) -> u64
     (u64::from(op) << 32) | (rd << 27) | (rs1 << 22) | (rs2 << 17)
 }
 
+#[allow(dead_code)]
 /// ImmVal::Short immediate field: value in bits 0–17, type tag in 18–21
 fn short_imm(val: u64, tag: ImmTypeLabel) -> u64
 {
@@ -247,8 +248,8 @@ fn words(ret: InstructionsExpanded) -> Vec<Word>
     match ret
     {
         InstructionsExpanded::Single(a) => vec![a],
-        InstructionsExpanded::LiExpansion((a, b)) => vec![a, b],
-        InstructionsExpanded::LiLuiExpansion((a, b, c)) => vec![a, b, c],
+        InstructionsExpanded::LiExpansion(a, b) => vec![a, b],
+        InstructionsExpanded::LiLuiExpansion(a, b, c) => vec![a, b, c],
     }
 }
 

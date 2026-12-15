@@ -1,23 +1,25 @@
 # TODO
+
 - [x] Convert code to use anyhow.
 - [x] Finish fixed point. Rounds on fractional part saturates on integer part. Pull out function
 - [x] Implement status register for overflow and modular wrap
-- [X] Convert instruction constructors to static methods. 
-- [X] Define encodings for MAC and packed instructions (trinary ) -> rs3 field just continues, no immediates for trinary
-- [X] Packed accessors are trinary instructions, create separate flow.
-- [X] Fixed packed immediates with spaces breaking operand spiltter. 
-- [X] Spilt immediate expansion into its own phase
-- [ ] Do intergration test String -> Execution. 
-- [ ] Rewrite as a single binary wiring everthing together
-- [ ] Add check that any R/I type that uses r0 as rd
-- [  ] Finish all ALU ops
-- [  ] Multi-base immediate for packed.
-
-
-
+- [x] Convert instruction constructors to static methods.
+- [x] Define encodings for MAC and packed instructions (trinary ) -> rs3 field just continues, no immediates for trinary
+- [x] Packed accessors are trinary instructions, create separate flow.
+- [x] Fixed packed immediates with spaces breaking operand spiltter.
+- [x] Spilt immediate expansion into its own phase
+- [x] Rewrite as a single binary wiring everthing together
+- [ ] Intergrate instructions as lower half of memory space fo Bvm VM
+- [ ] Fix process types to switch on operands entirely, no option desstructing hackery
+- [ ] Convert conversion functions to TryFrom and From
+- [ ] Accept functions/Closures for packed stuff
+- [ ] Do intergration test String -> Execution.
+- [ ] Finish all ALU ops
+- [ ] Multi-base immediate for packed.
 
 ## PHASE 1 - V0
-- [ ] Fully specified ISA 
+
+- [ ] Fully specified ISA
 - [ ] Fully working assembler for single file input and output
-- [ ] Fully Working Emulator 
+- [ ] Fully Working Emulator
 - [ ] Multi-cycle VHDL core

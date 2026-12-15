@@ -1,12 +1,11 @@
-use anyhow::{Result, anyhow, bail, ensure};
-use basm::read_and_clean_input;
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use basm::{clean_input, read_input};
 use isa::{
     constants::MEM_SIZE,
     types::{
         EncodingType::{self, HexC},
         Word,
     },
-    utils::hex_to_instr_word,
 };
 use std::{env, range::Range};
 
@@ -75,29 +74,27 @@ impl Default for BvmArgs
 fn read_bvm_hex_to_strings(input: &str) -> Result<Vec<Word>>
 {
     const HEX_LENGTH: usize = 12;
-    let mut string_bin: Vec<String> = std::fs::read_to_string(input)
-        .unwrap_or_else(|input| panic!("Could not open input file: {input}!"))
-        .lines()
-        .map(|s| s.to_string())
-        .collect();
+    let file_as_string =
+        std::fs::read_to_string(input).with_context(|| format!("Could not open input file: {input}!"))?;
+
+    let mut string_bin: Vec<&str> = file_as_string.lines().collect();
     let mut word_vec: Vec<Word> = Vec::with_capacity(string_bin.len());
 
     for line_string in string_bin.iter_mut()
     {
-        ensure!(line_string != r"//", "Comment comes before instructions. Did you edit the binary file?");
+        ensure!(*line_string != r"//", "Comment comes before instructions. Did you edit the binary file?");
         ensure!(!line_string.starts_with(r"//"), "Comment comes before instructions. Did you edit the binary file?");
         ensure!(!line_string.starts_with(r"\\"), "No backwards Slashes!");
-        *line_string = line_string.split(r"//").next().unwrap().trim().to_string();
-        pretty_assertions::assert_eq!(
-            line_string.len(),
-            HEX_LENGTH,
+        *line_string = line_string.split(r"//").next().unwrap().trim();
+        ensure!(
+            line_string.len() == HEX_LENGTH,
             "Final hex string is of improper length. String was:\n'{line_string}'"
         );
     }
 
     for line in string_bin
     {
-        word_vec.push(hex_to_instr_word(&line)?);
+        word_vec.push(Word::try_from(line)?);
     }
     Ok(word_vec)
 }
@@ -116,9 +113,13 @@ fn compile_and_go(args: Vec<String>) -> Result<()>
     const IS_COMPILE_AND_GO: bool = true;
 
     let arg_struct = bvm_args_parse(args, IS_COMPILE_AND_GO)?;
-    let source_vector = read_and_clean_input(&arg_struct.input_file)?;
-    let instruction_vector: Vec<Word> =
-        basm::assemble_all(&source_vector, PUT_COMMENTS).iter().map(|wc| wc.word).collect();
+    let source_string = read_input(&arg_struct.input_file)?;
+    let source_vector = clean_input(&source_string)?;
+    let instruction_vector: Vec<Word> = basm::assemble_all(&source_vector, PUT_COMMENTS)
+        .with_context(|| "ASSEMBLY FAILED")?
+        .iter()
+        .map(|wc| wc.word)
+        .collect();
 
     println!("ASSEMBLY SUCCESSFUL");
     println!("Running..");
@@ -159,14 +160,17 @@ fn asm_invocation_parse(mut args: Vec<String>) -> Result<BasmArgs>
 fn asm_invocation(args: Vec<String>) -> Result<()>
 {
     let arg_struct = asm_invocation_parse(args)?;
-
     let put_comments = arg_struct.output_encoding == HexC;
-    let source_vec = read_and_clean_input(&arg_struct.input_file)?;
-    let word_comment_vec = basm::assemble_all(&source_vec, put_comments);
+
+    let source_string = read_input(&arg_struct.input_file)?;
+    let source_vec = clean_input(&source_string)?;
+
+    let word_comment_vec = basm::assemble_all(&source_vec, put_comments).with_context(|| "ASSEMBLY FAILED")?;
     let output_string: String =
         word_comment_vec.iter().map(|wc| wc.to_hex(arg_struct.output_encoding)).collect::<Vec<String>>().join("\n");
 
-    std::fs::write(&arg_struct.output_file, output_string)?;
+    std::fs::write(&arg_struct.output_file, output_string)
+        .with_context(|| format!("Write to output file '{}' failed", arg_struct.output_file))?;
     println!("SUCESS: Wrote to '{}'", arg_struct.output_file);
     Ok(())
 }

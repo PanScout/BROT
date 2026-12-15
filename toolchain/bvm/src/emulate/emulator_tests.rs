@@ -293,3 +293,89 @@ fn test_set_spacked_err(l: TypeLabel, a: u64, b: u64, c: i16)
 {
     assert!(insert_byte(&w(l, a), &w(UINT, b), &w(SINT, c as i64 as u64)).is_err())
 }
+// ---------- mulh ----------
+#[test_case(TypeLabel::UINT, 2, 3 => 0 ; "uint mulh small product")]
+#[test_case(TypeLabel::UINT, 0, MASK => 0 ; "uint mulh zero")]
+#[test_case(TypeLabel::UINT, MASK, 1 => 0 ; "uint mulh max by one")]
+#[test_case(TypeLabel::UINT, MASK, 2 => 1 ; "uint mulh max by two")]
+#[test_case(TypeLabel::UINT, 1 << 39, 2 => 1 ; "uint mulh uses both operands")]
+#[test_case(TypeLabel::UINT, 2, 1 << 39 => 1 ; "uint mulh uses both operands swapped")]
+#[test_case(TypeLabel::UINT, 3, 1 << 39 => 1 ; "uint mulh one and a half truncates")]
+#[test_case(TypeLabel::UINT, 1 << 20, 1 << 20 => 1 ; "uint mulh exactly two to the forty")]
+#[test_case(TypeLabel::UINT, 1 << 39, 1 << 39 => 1 << 38 ; "uint mulh top bits squared")]
+#[test_case(TypeLabel::UINT, MASK, 1 << 39 => MASK >> 1 ; "uint mulh max by top bit")]
+#[test_case(TypeLabel::UINT, MASK, MASK => MASK - 1 ; "uint mulh max squared")]
+#[test_case(TypeLabel::UMOD, 1 << 39, 4 => 2 ; "umod mulh basic")]
+fn mulh_raw(tag: TypeLabel, a: u64, b: u64) -> u64
+{
+    mulh(&w(tag, a), &w(tag, b)).unwrap().0.data.value()
+}
+
+#[test_case(TypeLabel::SINT, 2, 3 => 0 ; "sint mulh small pos product")]
+#[test_case(TypeLabel::SINT, -2, 3 => -1 ; "sint mulh small neg product is all ones")]
+#[test_case(TypeLabel::SINT, -2, -3 => 0 ; "sint mulh neg neg small")]
+#[test_case(TypeLabel::SINT, -1, 1 => -1 ; "sint mulh neg one by one")]
+#[test_case(TypeLabel::SINT, -1, -1 => 0 ; "sint mulh neg one squared")]
+#[test_case(TypeLabel::SINT, 1 << 38, 4 => 1 ; "sint mulh uses both operands")]
+#[test_case(TypeLabel::SINT, -(1 << 38), 4 => -1 ; "sint mulh neg uses both operands")]
+#[test_case(TypeLabel::SINT, I40_MAX, 2 => 0 ; "sint mulh max by two")]
+#[test_case(TypeLabel::SINT, I40_MAX, 4 => 1 ; "sint mulh max by four")]
+#[test_case(TypeLabel::SINT, I40_MIN, 1 => -1 ; "sint mulh min by one")]
+#[test_case(TypeLabel::SINT, I40_MIN, -1 => 0 ; "sint mulh min by neg one")]
+#[test_case(TypeLabel::SINT, I40_MIN, 2 => -1 ; "sint mulh min by two")]
+#[test_case(TypeLabel::SINT, I40_MAX, I40_MAX => (1 << 38) - 1 ; "sint mulh max squared")]
+#[test_case(TypeLabel::SINT, I40_MIN, I40_MIN => 1 << 38 ; "sint mulh min squared")]
+#[test_case(TypeLabel::SINT, I40_MIN, I40_MAX => -(1 << 38) ; "sint mulh min by max")]
+#[test_case(TypeLabel::SMOD, -(1 << 38), 4 => -1 ; "smod mulh basic")]
+fn mulh_signed(tag: TypeLabel, a: i64, b: i64) -> i64
+{
+    //Sign extend the raw data here so this does not depend on the result tag
+    let raw = mulh(&w(tag, a as u64), &w(tag, b as u64)).unwrap().0.data.value();
+    ((raw << 24) as i64) >> 24
+}
+
+#[test_case(TypeLabel::UPACKED, 0x80, 0x02 => 0x01 ; "upacked mulh single lane")]
+#[test_case(TypeLabel::UPACKED, 0xFF_10_80_02_00, 0xFF_10_02_03_FF => 0xFE_01_01_00_00 ; "upacked mulh all lanes")]
+#[test_case(TypeLabel::UPACKED, 0xFF_FF, 0x00_FF => 0x00_FE ; "upacked mulh no carry between lanes")]
+#[test_case(TypeLabel::SPACKED, 0x80_80_FF_FF_02, 0x80_7F_01_FF_03 => 0x40_C0_FF_00_00 ; "spacked mulh all lanes")]
+#[test_case(TypeLabel::SPACKED, 0xFF, 0x01 => 0xFF ; "spacked mulh negative lane does not smear")]
+fn mulh_packed(tag: TypeLabel, a: u64, b: u64) -> u64
+{
+    mulh(&w(tag, a), &w(tag, b)).unwrap().0.data.value()
+}
+
+#[test_case(TypeLabel::UINT, 1 << 39, 2 => BvmFlags::Null() ; "uint mulh null flag")]
+#[test_case(TypeLabel::SINT, I40_MIN as u64, I40_MIN as u64 => BvmFlags::Null() ; "sint mulh null flag")]
+#[test_case(TypeLabel::UPACKED, 0xFF, 0xFF => BvmFlags::Null() ; "upacked mulh null flag")]
+fn mulh_flags(tag: TypeLabel, a: u64, b: u64) -> BvmFlags
+{
+    mulh(&w(tag, a), &w(tag, b)).unwrap().1
+}
+
+#[test_case(TypeLabel::UINT ; "uint mulh keeps tag")]
+#[test_case(TypeLabel::SINT ; "sint mulh keeps tag")]
+#[test_case(TypeLabel::UPACKED ; "upacked mulh keeps tag")]
+#[test_case(TypeLabel::SPACKED ; "spacked mulh keeps tag")]
+fn mulh_keeps_tag(tag: TypeLabel)
+{
+    assert_eq!(mulh(&w(tag, 1), &w(tag, 1)).unwrap().0.tag, tag);
+}
+
+#[test_case(TypeLabel::Q31_8 ; "q31_8 mulh is err")]
+#[test_case(TypeLabel::Q23_16 ; "q23_16 mulh is err")]
+#[test_case(TypeLabel::Q19_20 ; "q19_20 mulh is err")]
+#[test_case(TypeLabel::Q15_24 ; "q15_24 mulh is err")]
+#[test_case(TypeLabel::Q7_32 ; "q7_32 mulh is err")]
+#[test_case(TypeLabel::BOOL ; "bool mulh is err")]
+#[test_case(TypeLabel::VIEWB ; "viewb mulh is err")]
+#[test_case(TypeLabel::INERT ; "inert mulh is err")]
+fn mulh_bad_type_err(tag: TypeLabel)
+{
+    assert!(mulh(&w(tag, 1), &w(tag, 1)).is_err())
+}
+
+#[test]
+fn mulh_mismatched_tags_err()
+{
+    assert!(mulh(&w(UINT, 6), &w(SINT, 3)).is_err())
+}

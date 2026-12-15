@@ -54,7 +54,7 @@ impl Imm
 
     pub fn to_word(&self) -> Word
     {
-        Word { tag: self.datatype.to_type_label().unwrap(), data: self.to_u40() }
+        Word { tag: TypeLabel::from(self.datatype), data: self.to_u40() }
     }
 }
 

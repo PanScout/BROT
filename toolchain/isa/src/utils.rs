@@ -1,12 +1,9 @@
 use arbitrary_int::prelude::*;
 use arbitrary_int::u40;
 
-use crate::types::TypeLabel;
-use crate::types::Word;
 
 use super::*;
 
-use anyhow::{Result, ensure};
 
 #[must_use]
 pub fn extract_bits(bin: u40, r: BitRange) -> u40
@@ -54,18 +51,6 @@ pub fn sign_extend_long(raw: u64) -> i64
 pub fn to_i40(x: u40) -> i40
 {
     i40::masked_new(x.value() as i64)
-}
-
-pub fn hex_to_instr_word(hex: &str) -> Result<Word>
-{
-    const RADIX: u32 = 16;
-    let bin: u46 = u46::try_new(u64::from_str_radix(hex, RADIX)?)?;
-    let ret = Word {
-        tag: TypeLabel::try_from_primitive(extract_bits_u64(bin.value(), TAG_FIELD).value())?,
-        data: u40::masked_new(bin),
-    };
-    ensure!(ret.tag == TypeLabel::INSTRUCTION, "Instruction is not an instruction type, is {}", <&str>::from(ret.tag));
-    Ok(ret)
 }
 
 pub fn signed_to_u40_form(x: i64) -> u40

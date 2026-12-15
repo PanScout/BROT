@@ -3,7 +3,7 @@ use strum::{EnumCount, EnumIter, EnumString, IntoStaticStr};
 
 use crate::types::ArgCount::{Four, Three, Two};
 
-use anyhow::{Result, bail};
+use anyhow::{Error, Result, bail};
 
 #[repr(u64)]
 #[derive(
@@ -83,9 +83,11 @@ pub enum ImmTypeLabel
     //Constrained subset of type for immediates
 }
 
-impl ImmTypeLabel
+impl TryFrom<TypeLabel> for ImmTypeLabel
 {
-    pub fn type_label_to_imm_label(label: TypeLabel) -> Result<ImmTypeLabel>
+    type Error = Error;
+
+    fn try_from(label: TypeLabel) -> Result<ImmTypeLabel>
     {
         match label
         {
@@ -109,23 +111,26 @@ impl ImmTypeLabel
             | TypeLabel::INERT => bail!("{label:?} is not a valid immediate type"),
         }
     }
+}
 
-    pub fn to_type_label(self) -> Result<TypeLabel>
+impl From<ImmTypeLabel> for TypeLabel
+{
+    fn from(value: ImmTypeLabel) -> Self
     {
-        match self
+        match value
         {
-            ImmTypeLabel::UINT => Ok(TypeLabel::UINT),
-            ImmTypeLabel::UMOD => Ok(TypeLabel::UMOD),
-            ImmTypeLabel::UPACKED => Ok(TypeLabel::UPACKED),
-            ImmTypeLabel::BOOL => Ok(TypeLabel::BOOL),
-            ImmTypeLabel::SINT => Ok(TypeLabel::SINT),
-            ImmTypeLabel::SMOD => Ok(TypeLabel::SMOD),
-            ImmTypeLabel::Q31_8 => Ok(TypeLabel::Q31_8),
-            ImmTypeLabel::Q23_16 => Ok(TypeLabel::Q23_16),
-            ImmTypeLabel::Q15_24 => Ok(TypeLabel::Q15_24),
-            ImmTypeLabel::Q7_32 => Ok(TypeLabel::Q7_32),
-            ImmTypeLabel::SPACKED => Ok(TypeLabel::SPACKED),
-            ImmTypeLabel::Q19_20 => Ok(TypeLabel::Q19_20),
+            ImmTypeLabel::UINT => TypeLabel::UINT,
+            ImmTypeLabel::UMOD => TypeLabel::UMOD,
+            ImmTypeLabel::UPACKED => TypeLabel::UPACKED,
+            ImmTypeLabel::BOOL => TypeLabel::BOOL,
+            ImmTypeLabel::SINT => TypeLabel::SINT,
+            ImmTypeLabel::SMOD => TypeLabel::SMOD,
+            ImmTypeLabel::Q31_8 => TypeLabel::Q31_8,
+            ImmTypeLabel::Q23_16 => TypeLabel::Q23_16,
+            ImmTypeLabel::Q15_24 => TypeLabel::Q15_24,
+            ImmTypeLabel::Q7_32 => TypeLabel::Q7_32,
+            ImmTypeLabel::SPACKED => TypeLabel::SPACKED,
+            ImmTypeLabel::Q19_20 => TypeLabel::Q19_20,
         }
     }
 }
@@ -202,7 +207,7 @@ pub enum InstructionLabel
     EXTB,   //Extract from packed into register
     INSRTB, //Insert from register into packed
     DIV,
-    MOD,
+    REM,
 
     // I-type
     ADDI,
@@ -243,6 +248,57 @@ pub enum InstructionLabel
     STORE,
 }
 
+pub enum TypeGroup
+{
+    Fixed
+    {
+        frac: u32,
+    },
+
+    Integral
+    {
+        signed: bool,
+        sat: bool,
+    },
+
+    Packed
+    {
+        signed: bool,
+    },
+    Bool,
+    Free,
+    Inert,
+}
+impl TryFrom<TypeLabel> for TypeGroup
+{
+    type Error = Error;
+    fn try_from(value: TypeLabel) -> Result<TypeGroup>
+    {
+        use TypeGroup::*;
+        use TypeLabel::*;
+        let ret = match value
+        {
+            FREE => Free,
+            UINT => Integral { signed: false, sat: true },
+            UMOD => Integral { signed: false, sat: false },
+            SINT => Integral { signed: true, sat: true },
+            SMOD => Integral { signed: true, sat: false },
+            UPACKED => Packed { signed: false },
+            SPACKED => Packed { signed: true },
+            BOOL => Bool,
+            Q31_8 => Fixed { frac: 8 },
+            Q23_16 => Fixed { frac: 16 },
+            Q19_20 => Fixed { frac: 20 },
+            Q15_24 => Fixed { frac: 24 },
+            Q7_32 => Fixed { frac: 32 },
+            INERT => Inert,
+            VIEWB | VIEWBW | VIEWL => todo!("Views not done"),
+            INSTRUCTION => bail!("Cannot convert instructions. Has no valid groups."),
+        };
+        Ok(ret)
+    }
+}
+
 impl InstructionLabel
 {
     pub fn group(&self) -> InstructionGroup
@@ -252,7 +308,7 @@ impl InstructionLabel
         match self
         {
             ADD | SUB | XOR | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC | MV | EXTB | INSRTB
-            | MAX | MIN | DIV | MOD => RTYPE,
+            | MAX | MIN | DIV | REM => RTYPE,
 
             ADDI | SUBI | MULI | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | LI | LUI => ITYPE,
 
@@ -277,15 +333,18 @@ impl InstructionLabel
             NOT | NEG | MV | LI | LUI => Two,
             MAC | INSRTB => Four,
             CONVERT => todo!(),
-            _ => Three,
+            ADD | SUB | XOR | OR | AND | SHL | SHR | SLT | SEQ | MUL | MULH | MAX | MIN | EXTB | DIV | REM | ADDI
+            | SUBI | XORI | ORI | ANDI | SHRI | SHLI | SEQI | SLTI | MULI | VMINT_B | VMINT_E | VMINT_S | VBASE
+            | VEND | VLEN | VMINT_BI | VMINT_EI | VMINT_SI | LOADI | STOREI | LOAD | STORE => Three,
         }
     }
 
     pub fn itype_to_rtype_equivalent(&self) -> Result<InstructionLabel>
     {
         use InstructionLabel::*;
-        match &self
+        match self
         {
+            //todo add the views
             ADDI => Ok(ADD),
             SUBI => Ok(SUB),
             XORI => Ok(XOR),
@@ -300,15 +359,16 @@ impl InstructionLabel
             STOREI => Ok(STORE),
             ADD | SUB | XOR | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC | MV | MAX | MIN
             | EXTB | INSRTB | CONVERT | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI
-            | VMINT_SI | LOAD | STORE | DIV | MOD | LI | LUI =>
+            | VMINT_SI | LOAD | STORE | DIV | REM | LI | LUI =>
             {
                 bail!("'{}' is not an I-type instruction to map from or has no mapping", <&str>::from(self));
             }
         }
     }
 }
+
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, IntoPrimitive)]
+#[derive(Debug, Clone, Copy, PartialEq, IntoPrimitive, TryFromPrimitive)]
 pub enum ArgCount
 {
     Two = 2,

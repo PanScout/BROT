@@ -1,5 +1,7 @@
 use std::ops::RangeInclusive;
 
+use arbitrary_int::u40;
+
 use crate::types::{ImmTypeLabel, InstructionLabel, TypeLabel};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -18,29 +20,37 @@ impl BitRange
         BitRange { hi, low }
     }
 
-    pub fn low(&self) -> u8
+    pub const fn low(&self) -> u8
     {
         self.low
     }
 
-    pub fn hi(&self) -> u8
+    pub const fn hi(&self) -> u8
     {
         self.hi
     }
 
-    pub fn width(&self) -> u64
+    pub const fn width(&self) -> u64
     {
         (self.hi - self.low + 1) as u64
     }
+
+    pub const fn mask(&self) -> u64
+    {
+        (1u64 << self.width()) - 1
+    }
 }
 pub const COMMENT_STR: &str = r"//";
-pub const MAX_GPR_INDEX: usize = 31;
+pub const NUM_OF_GPR: usize = 32;
+pub const MAX_GPR_INDEX: usize = NUM_OF_GPR - 1;
 
+pub const WORD_FIELD: BitRange = BitRange::new(45, 0);
 pub const TAG_FIELD: BitRange = BitRange::new(45, 40);
 pub const OPCODE_FIELD: BitRange = BitRange::new(39, 32);
 pub const RD_FIELD: BitRange = BitRange::new(31, 27);
 pub const RS1_FIELD: BitRange = BitRange::new(26, 22);
 pub const RS2_FIELD: BitRange = BitRange::new(21, 17);
+pub const CONVERT_TARGET_TYPE_FIELD: BitRange = RS2_FIELD;
 pub const RS3_FIELD: BitRange = BitRange::new(16, 12);
 
 pub const SHORT_IMM_VAL_FIELD: BitRange = BitRange::new(17, 0);
@@ -55,9 +65,9 @@ pub const DATA_FIELD: BitRange = BitRange::new(39, 0);
 
 pub const MEM_SIZE: usize = 1 << 16;
 
-pub const MASK_46: u64 = (1u64 << 46) - 1;
-pub const MASK_40: u64 = (1 << 40) - 1;
-pub const LONG_IMM_MASK23: u64 = (1u64 << 23) - 1;
+pub const MASK_46: u64 = WORD_FIELD.mask();
+pub const MASK_40: u64 = DATA_FIELD.mask();
+pub const LONG_IMM_MASK23: u64 = LONG_IMM_VAL_FIELD.mask();
 
 pub const U8_RANGE: RangeInclusive<u64> = (u8::MIN as u64)..=(u8::MAX as u64);
 pub const I8_RANGE: RangeInclusive<i64> = (i8::MIN as i64)..=(i8::MAX as i64);
@@ -69,6 +79,14 @@ pub const UNSIGNED_FULL_RANGE: RangeInclusive<u64> = 0..=(1u64 << 40) - 1;
 pub const SIGNED_SHORT_RANGE: RangeInclusive<i64> = -(1i64 << 17)..=((1i64 << 17) - 1);
 pub const SIGNED_LONG_RANGE: RangeInclusive<i64> = -(1i64 << 22)..=((1i64 << 22) - 1);
 pub const SIGNED_FULL_RANGE: RangeInclusive<i64> = -(1i64 << 39)..=((1i64 << 39) - 1);
+
+pub const PACKED_LANES: u64 = 5;
+
+pub const VALID_OP_COUNTS: [usize; 3] = [2, 3, 4];
+pub const MAX_OP_COUNT: usize = *VALID_OP_COUNTS.last().unwrap();
+
+pub const ZERO: u40 = u40::new(0);
+pub const ONE: u40 = u40::new(1);
 
 pub const ARIMETHIC_TYPES_IMM: [ImmTypeLabel; 11] = {
     use ImmTypeLabel::*;
@@ -115,8 +133,7 @@ pub const UNSIGNED_ARIMETHIC_TYPES: [TypeLabel; 3] = {
     [UINT, UMOD, UPACKED]
 };
 
-pub const MEM_OPS: [InstructionLabel; 3] = {
+pub const REGISTER_LOAD_OPS: [InstructionLabel; 3] = {
     use InstructionLabel::*;
     [MV, LI, LUI]
 };
-pub const VALID_OP_COUNTS: [usize; 3] = [2, 3, 4];

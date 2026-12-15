@@ -23,20 +23,20 @@ pub struct StatusReg
     pub sat: bool,
     pub wrap: bool,
 }
-
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct BvmState
 {
     pub pc: usize,
     pub status: StatusReg,
-    gpr: [Word; MAX_GPR_INDEX + 1],
-    pr: [(Word, Word); 16],
+    gpr: [Word; NUM_OF_GPR],
+    viewr: [(Word, Word); 16],
     mem: Vec<Word>,
 }
 
 impl BvmState
 {
-    pub fn write_gpr(&mut self, val: Word, idx: u5) -> ()
+    pub fn write_gpr(&mut self, val: Word, idx: u5)
     {
         self.gpr[idx.value() as usize] = val;
     }
@@ -68,27 +68,29 @@ impl BvmState
                 Q19_20 => Some(20),
                 Q15_24 => Some(24),
                 Q7_32 => Some(32),
-                _ => None,
+                FREE | UINT | SINT | UMOD | SMOD | UPACKED | SPACKED | BOOL | VIEWB | VIEWBW | VIEWL | INSTRUCTION
+                | INERT => None,
             }
         }
 
         fn format_value(tag: TypeLabel, raw: u64) -> String
         {
-            let width = (DATA_FIELD.hi() - DATA_FIELD.low() + 1) as u32; // 40
-            let lanes = width / 8; // 5
+            const PACKED_LANES: u64 = 4;
+            let width = DATA_FIELD.width();
             let shift = 64 - width;
             let sext = |r: u64| ((r << shift) as i64) >> shift;
-
+            use isa::TypeLabel::*;
             match tag
             {
                 TypeLabel::UPACKED =>
                 {
-                    let v: Vec<String> = (0..lanes).map(|i| ((raw >> (8 * i)) as u8).to_string()).collect();
+                    let v: Vec<String> = (0..=PACKED_LANES).map(|i| ((raw >> (8 * i)) as u8).to_string()).collect();
                     format!("[{}]", v.join(","))
                 }
                 TypeLabel::SPACKED =>
                 {
-                    let v: Vec<String> = (0..lanes).map(|i| ((raw >> (8 * i)) as u8 as i8).to_string()).collect();
+                    let v: Vec<String> =
+                        (0..=PACKED_LANES).map(|i| ((raw >> (8 * i)) as u8 as i8).to_string()).collect();
                     format!("[{}]", v.join(","))
                 }
                 t if FIXED_TYPES.contains(&t) =>
@@ -97,7 +99,8 @@ impl BvmState
                     (sext(raw) as f64 / (1u64 << n) as f64).to_string()
                 }
                 t if SIGNED_ARIMETHIC_TYPES.contains(&t) => sext(raw).to_string(),
-                _ => raw.to_string(),
+                FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW
+                | VIEWL | INSTRUCTION | INERT => raw.to_string(),
             }
         }
         writeln!(trace_string, "\n\n")?;
@@ -135,7 +138,7 @@ impl Default for BvmState
             pc: Default::default(),
             status: Default::default(),
             gpr: Default::default(),
-            pr: Default::default(),
+            viewr: Default::default(),
             mem,
         }
     }

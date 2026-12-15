@@ -8,9 +8,9 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.104"
 arbitrary-int = "2.2.0"
-clap = { version = "4.6.7", features = ["derive"] }
 isa = { version = "0.1.0", path = "../isa" }
 num_enum = "0.7.6"
+owo-colors = "4.4.2"
 pretty_assertions = "1.4.1"
 smallvec = "1.16.6"
 

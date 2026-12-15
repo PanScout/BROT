@@ -15,7 +15,7 @@ use crate::types::{
         *,
     },
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Ok, Result, ensure};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Default)]
 pub struct Word
@@ -32,7 +32,7 @@ impl Word
 
         Ok(Word {
             tag: TypeLabel::try_from_primitive(extract_bits_u64(bin, TAG_FIELD))
-                .context("Could not map binary value to word")?,
+                .with_context(|| format!("Could not map binary value '{:X}' to word", bin))?,
             data: u40::new(extract_bits_u64(bin, DATA_FIELD)),
         })
     }
@@ -49,70 +49,86 @@ impl Word
 
     fn set_rd(&mut self, index: u5)
     {
-        assert_eq!(extract_bits(self.data, RD_FIELD), u40::new(0));
+        assert_eq!(extract_bits(self.data, RD_FIELD), ZERO);
         self.data = insert_bits(self.data, index.value() as u64, RD_FIELD);
     }
 
     fn set_rs1(&mut self, index: u5)
     {
-        assert_eq!(extract_bits(self.data, RS1_FIELD), u40::new(0));
+        assert_eq!(extract_bits(self.data, RS1_FIELD), ZERO);
         self.data = insert_bits(self.data, index.value() as u64, RS1_FIELD);
     }
 
     fn set_rs2(&mut self, index: u5)
     {
-        assert_eq!(extract_bits(self.data, RS2_FIELD), u40::new(0));
+        assert_eq!(extract_bits(self.data, RS2_FIELD), ZERO);
         self.data = insert_bits(self.data, index.value() as u64, RS2_FIELD);
     }
 
     fn set_rs3(&mut self, index: u5)
     {
-        assert_eq!(extract_bits(self.data, RS3_FIELD), u40::new(0));
+        assert_eq!(extract_bits(self.data, RS3_FIELD), ZERO);
         self.data = insert_bits(self.data, index.value() as u64, RS3_FIELD);
     }
 
-    fn get_rd(self) -> u5
+    fn get_rd(&self) -> u5
     {
         u5::new(extract_bits(self.data, RD_FIELD).value() as u8)
     }
 
-    fn get_rs1(self) -> u5
+    fn get_rs1(&self) -> u5
     {
         u5::new(extract_bits(self.data, RS1_FIELD).value() as u8)
     }
 
-    fn get_rs2(self) -> u5
+    fn get_rs2(&self) -> u5
     {
         u5::new(extract_bits(self.data, RS2_FIELD).value() as u8)
     }
-    fn get_rs3(self) -> u5
+    fn get_rs3(&self) -> u5
     {
         u5::new(extract_bits(self.data, RS3_FIELD).value() as u8)
+    }
+    pub fn get_convert_target_label(self) -> Result<TypeLabel>
+    {
+        let target_type = extract_bits(self.data, CONVERT_TARGET_TYPE_FIELD);
+        let label = self.get_label()?;
+        pretty_assertions::assert_eq!(
+            label,
+            InstructionLabel::CONVERT,
+            "Trying to extract target type of a CONVERT on a non-CONVERT instruction. Instruction is {}",
+            label
+        );
+        TypeLabel::try_from_primitive(target_type.value() as u64)
+            .with_context(|| format!("C-type instruction has invalid target type of '{}'", target_type))
     }
 
     fn get_imm(self) -> Result<Imm>
     {
-        assert_eq!(self.get_label()?.group(), InstructionGroup::ITYPE);
+        pretty_assertions::assert_eq!(self.get_label()?.group(), InstructionGroup::ITYPE);
         let arg_count = self.get_label()?.get_arg_count();
         let imm: Imm = match arg_count
         {
             Two =>
             {
                 let bin = self.data;
-                let imm_type = <ImmTypeLabel>::try_from(extract_bits(bin, LONG_IMM_TAG_FIELD).value())
-                    .context("Could not map immediate to type")?;
+                let label_bin = extract_bits(bin, LONG_IMM_TAG_FIELD).value();
+                let imm_type = <ImmTypeLabel>::try_from(label_bin)
+                    .with_context(|| format!("Could not map immediate to a type, got '{:X}'", label_bin))?;
                 let imm_val = u23::new(extract_bits(bin, LONG_IMM_VAL_FIELD).value() as u32);
                 Imm { imm_val: ImmVal::Long(imm_val), datatype: imm_type }
             }
             Three =>
             {
                 let bin = self.data;
-                let imm_type = <ImmTypeLabel>::try_from(extract_bits(bin, SHORT_IMM_TAG_FIELD).value())
-                    .context("Could not map immediate to type")?;
+                let imm_type =
+                    <ImmTypeLabel>::try_from(extract_bits(bin, SHORT_IMM_TAG_FIELD).value()).with_context(|| {
+                        format!("Could not map immediate to a type, got '{:X}'", extract_bits(bin, SHORT_IMM_TAG_FIELD))
+                    })?;
                 let imm_val = u18::new(extract_bits(bin, SHORT_IMM_VAL_FIELD).value() as u32);
                 Imm { imm_val: ImmVal::Short(imm_val), datatype: imm_type }
             }
-            _others => panic!("How'd you get here? Inside get_imm function."),
+            _others => unreachable!("How'd you get here? Inside get_imm function."),
         };
         Ok(imm)
     }
@@ -120,8 +136,10 @@ impl Word
     fn get_label(self) -> Result<InstructionLabel>
     {
         let bin = self.data;
-        let label = InstructionLabel::try_from_primitive(extract_bits(bin, OPCODE_FIELD).value())
-            .context("Couldn't map opcode to instruction!")?;
+        let label =
+            InstructionLabel::try_from_primitive(extract_bits(bin, OPCODE_FIELD).value()).with_context(|| {
+                format!("Couldn't map opcode to instruction! Opcode value was {:X}", extract_bits(bin, OPCODE_FIELD))
+            })?;
         Ok(label)
     }
 
@@ -129,7 +147,7 @@ impl Word
     {
         let bits: u40 = self.data;
         let label = InstructionLabel::try_from_primitive(extract_bits(bits, OPCODE_FIELD).value())
-            .context("Couldn't map opcode to instruction!")?;
+            .with_context(|| format!("Couldn't map opcode: {:X} to instruction!", extract_bits(bits, OPCODE_FIELD)))?;
         let group: InstructionGroup = label.group();
 
         let arg_count = label.get_arg_count();
@@ -199,22 +217,24 @@ impl Word
             ImmVal::Long(uint) => (uint.value() as u64, LONG_IMM_FIELD, LONG_IMM_TAG_FIELD.low()),
             ImmVal::Full(_) => panic!("Why are you trying to insert a long into a single word?"),
         };
+        assert_eq!(extract_bits(self.data, imm_field), ZERO);
+        assert_eq!(extract_bits(self.data, imm_field), ZERO);
 
         let imm_bin = imm_val | (<u64>::from(imm.datatype) << tag_start);
 
-        assert_eq!(extract_bits(self.data, imm_field), u40::new(0));
         self.data = insert_bits(self.data, imm_bin, imm_field)
     }
 
     fn set_opcode(&mut self, op: InstructionLabel)
     {
-        assert_eq!(extract_bits(self.data, OPCODE_FIELD), u40::new(0));
+        assert_eq!(extract_bits(self.data, OPCODE_FIELD), ZERO);
         let op_bin = u64::from(op);
         self.data = insert_bits(self.data, op_bin, OPCODE_FIELD);
     }
 
     pub fn construct_rtype_4(op: InstructionLabel, rd: u5, rs1: u5, rs2: u5, rs3: u5) -> Word
     {
+        assert_eq!(op.group(), RTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
         ret.set_rd(rd);
@@ -226,6 +246,7 @@ impl Word
 
     pub fn construct_rtype_3(op: InstructionLabel, rd: u5, rs1: u5, rs2: u5) -> Word
     {
+        assert_eq!(op.group(), RTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
         ret.set_rd(rd);
@@ -236,6 +257,7 @@ impl Word
 
     pub fn construct_rtype_2(op: InstructionLabel, rd: u5, rs1: u5) -> Word
     {
+        assert_eq!(op.group(), RTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.tag = TypeLabel::INSTRUCTION;
         ret.set_opcode(op);
@@ -246,6 +268,7 @@ impl Word
 
     pub fn construct_itype_3(op: InstructionLabel, rd: u5, rs1: u5, imm: Imm) -> Word
     {
+        assert_eq!(op.group(), ITYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
         ret.set_rd(rd);
@@ -256,6 +279,7 @@ impl Word
 
     pub fn construct_itype_2(op: InstructionLabel, rd: u5, imm: Imm) -> Word
     {
+        assert_eq!(op.group(), ITYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
         ret.set_rd(rd);
@@ -315,6 +339,52 @@ impl Word
         self.data = insert_bits(self.data, (val as u64) & MASK, br);
         val
     }
+
+    pub fn apply_to_lane_unsigned(&self, b: &Word, f: fn(u8, u8) -> u8) -> Word
+    {
+        assert_eq!(self.tag, TypeLabel::UPACKED);
+        assert_eq!(b.tag, TypeLabel::UPACKED);
+        let mut y = Word { tag: b.tag, data: ZERO };
+
+        for i in 0..PACKED_LANES
+        {
+            let lane_result: u8 = f(self.get_upacked(i), b.get_upacked(i));
+            y.set_upacked(lane_result, i);
+        }
+        y
+    }
+
+    pub fn apply_to_lane_signed(&self, b: &Word, f: fn(i8, i8) -> i8) -> Word
+    {
+        assert_eq!(self.tag, TypeLabel::SPACKED);
+        assert_eq!(b.tag, TypeLabel::SPACKED);
+        let mut y = Word { tag: b.tag, data: ZERO };
+
+        for i in 0..PACKED_LANES
+        {
+            let lane_result: i8 = f(self.get_spacked(i), b.get_spacked(i));
+            y.set_spacked(lane_result, i);
+        }
+        y
+    }
+}
+
+impl TryFrom<&str> for Word
+{
+    type Error = anyhow::Error;
+
+    fn try_from(hex: &str) -> Result<Word>
+    {
+        const RADIX: u32 = 16;
+
+        let bin: arbitrary_int::u46 = arbitrary_int::u46::try_new(u64::from_str_radix(hex, RADIX)?)?;
+        let ret = Word {
+            tag: TypeLabel::try_from_primitive(extract_bits_u64(bin.value(), TAG_FIELD).value())?,
+            data: u40::masked_new(bin),
+        };
+        ensure!(ret.tag == TypeLabel::INSTRUCTION, "Instruction is not an instruction type, is {}", ret.tag);
+        Ok(ret)
+    }
 }
 
 impl fmt::Debug for Word
@@ -343,13 +413,5 @@ impl WordAndComment
             assert_eq!(comment, "");
         }
         format!("{:012X} {comment}", self.word.to_u64())
-    }
-
-    pub fn to_bytes(&self) -> [u8; 6]
-    {
-        assert_eq!(self.comment, None, "ERROR: Trying to create a binary encoding but it has a comment. This is a bug");
-        let ret: [u8; 6] = self.word.to_u64().to_le_bytes()[..6].try_into().unwrap();
-        assert_eq!(ret[5] >> 6, 0, "In 'to_bytes' to_u64 did not work correctly");
-        ret
     }
 }
