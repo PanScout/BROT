@@ -1,11 +1,6 @@
 #[cfg(test)]
 mod emulator_tests;
 
-use std::fs::File;
-use std::io::BufWriter;
-use std::io::Write;
-
-use anyhow::Context;
 use arbitrary_int::{u5, u40};
 
 use isa::TypeLabel;
@@ -123,9 +118,7 @@ fn perform_load_op_imm(label: InstructionLabel, vm: &mut BvmState, rd: u5, imm: 
 
             ensure!(
                 rd_type == imm_type,
-                "Cannot load upper immediate into a different destination type.\nDest:{}\nSource:{}",
-                rd_type,
-                imm_type
+                "Cannot load upper immediate into a different destination type.\nDest:{rd_type}\nSource:{imm_type}",
             );
 
             let br_lower = BitRange::new(16, 0);
@@ -217,7 +210,7 @@ fn process_r_type(vm: &mut BvmState, token: &TokenStruct) -> Result<()>
         BvmFlags::Saturated(b) => vm.status.sat = b,
         BvmFlags::ModularWrap(b) => vm.status.wrap = b,
         BvmFlags::Null() => vm.status = StatusReg::default(),
-    };
+    }
     vm.write_gpr(result.0, rd);
     Ok(())
 }
@@ -250,32 +243,8 @@ fn process_i_type(vm: &mut BvmState, token: &TokenStruct) -> Result<()>
         BvmFlags::Saturated(b) => vm.status.sat = b,
         BvmFlags::ModularWrap(b) => vm.status.wrap = b,
         BvmFlags::Null() => vm.status = StatusReg::default(),
-    };
+    }
     vm.write_gpr(result.0, rd);
-    Ok(())
-}
-
-fn step(vm: &mut BvmState, token: &TokenStruct) -> Result<()>
-{
-    use isa::types::labels::InstructionGroup::*;
-    match token.group
-    {
-        RTYPE => process_r_type(vm, token)?,
-        ITYPE => process_i_type(vm, token)?,
-        VRTYPE => process_vr_type(vm, token)?,
-        VITYPE => process_vi_type(vm, token)?,
-        STYPE => todo!(),
-        BTYPE => todo!(),
-        UTYPE => todo!(),
-        JTYPE => todo!(),
-        CTYPE => todo!(),
-        LTYPE => todo!(),
-        PTYPE => todo!(),
-        QTYPE => todo!(),
-        MITYPE => todo!(),
-        MRTYPE => todo!(),
-    };
-    vm.pc += 1;
     Ok(())
 }
 
@@ -287,57 +256,4 @@ fn process_vr_type(_vm: &mut BvmState, _token: &TokenStruct) -> Result<()>
 fn process_vi_type(_vm: &mut BvmState, _token: &TokenStruct) -> Result<()>
 {
     todo!()
-}
-
-pub fn execute_code(
-    vm: &mut BvmState,
-    input_instructions: Vec<Word>,
-    print_range: std::range::Range<usize>,
-    trace_file_name: &Option<String>,
-) -> Result<()>
-{
-    //let mut trace_buf = String::with_capacity(0);
-    let mut trace_writer = if let Some(trace_name) = trace_file_name
-    {
-        println!("Writing to trace file '{trace_name}'..");
-        Some(BufWriter::with_capacity(1 << 20, File::create(trace_name)?))
-    }
-    else
-    {
-        None
-    };
-
-    let mut trace_buf = String::with_capacity(3600);
-    let mut write_status_to_trace = |vm: &BvmState, pc: &usize, trace_file_name: &Option<String>| -> Result<()> {
-        trace_buf.clear();
-        if print_range.contains(pc)
-            && trace_file_name.is_some()
-            && let Some(writer) = trace_writer.as_mut()
-        {
-            vm.print_status(&mut trace_buf)?;
-            writeln!(writer, "{trace_buf}")?;
-        }
-        Ok(())
-    };
-
-    while vm.pc < input_instructions.len()
-    {
-        let tokens = input_instructions[vm.pc].disassemble().with_context(|| {
-            format!("PC '{:?}': Could not disassemble instruction '{:?}''", vm.pc, input_instructions[vm.pc])
-        })?;
-        write_status_to_trace(vm, &vm.pc, trace_file_name)?;
-        //hex_to_instr_word(&input_instructions[vm.pc]).context("Could not convert hex to word")?.disassemble()?;
-        step(vm, &tokens).with_context(|| format!("VM faulted at step {}", vm.pc))?;
-    }
-
-    write_status_to_trace(vm, &vm.pc, trace_file_name)?;
-
-    if let Some(writer) = trace_writer.as_mut()
-    {
-        writer.flush()?;
-    }
-
-    Ok(())
-
-    //Ok(())
 }

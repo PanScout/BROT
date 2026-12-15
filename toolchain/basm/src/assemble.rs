@@ -1,6 +1,6 @@
 use std::vec;
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use arbitrary_int::{u5, u23, u40};
 use isa::constants::*;
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct, TypeLabel, Word, WordAndComment};
@@ -286,7 +286,7 @@ pub fn assemble_all(instruction_vector: &[SourceLine], put_comments: bool) -> Re
         {
             eprintln!("{} {}: {error_string}\n\n", "Error on line".red().bold(), line.red().bold());
         }
-        return Err(anyhow!("ASSEMBLY FAILED"));
+        bail!("");
     }
     Ok(output_buffer)
 }

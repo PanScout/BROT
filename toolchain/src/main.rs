@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use basm::{clean_input, read_input};
 use isa::{
     constants::MEM_SIZE,
@@ -8,6 +8,7 @@ use isa::{
     },
 };
 use std::{env, range::Range};
+mod parser;
 
 const HELP_MESSAGE: &str = r"brot - Toolchain for the BROT ISA. Includes assembler and emulator.
 
@@ -32,7 +33,6 @@ Options
     -h : Print this message
     -hc: Assemble the file into a hex string per line, with comments.
     -h : Assemble the file into a hex string per line, without comments.
-    -b : Assemble the file into a binary file.
 
 Examples:
     brot pi.basm -r 0..101 -t pi_trace.txt
@@ -52,7 +52,11 @@ impl Default for BasmArgs
 {
     fn default() -> Self
     {
-        Self { input_file: Default::default(), output_file: "a.bvm".to_owned(), output_encoding: Default::default() }
+        Self {
+            input_file: String::default(),
+            output_file: "a.bvm".to_owned(),
+            output_encoding: EncodingType::default(),
+        }
     }
 }
 
@@ -67,7 +71,7 @@ impl Default for BvmArgs
 {
     fn default() -> Self
     {
-        Self { input_file: Default::default(), trace_file_name: Default::default(), pc_range: Range::from(0..MEM_SIZE) }
+        Self { input_file: String::default(), trace_file_name: Option::default(), pc_range: Range::from(0..MEM_SIZE) }
     }
 }
 
@@ -80,7 +84,7 @@ fn read_bvm_hex_to_strings(input: &str) -> Result<Vec<Word>>
     let mut string_bin: Vec<&str> = file_as_string.lines().collect();
     let mut word_vec: Vec<Word> = Vec::with_capacity(string_bin.len());
 
-    for line_string in string_bin.iter_mut()
+    for line_string in &mut string_bin
     {
         ensure!(*line_string != r"//", "Comment comes before instructions. Did you edit the binary file?");
         ensure!(!line_string.starts_with(r"//"), "Comment comes before instructions. Did you edit the binary file?");
@@ -102,7 +106,8 @@ fn read_bvm_hex_to_strings(input: &str) -> Result<Vec<Word>>
 fn run_bvm(word_vector: Vec<Word>, pc_range: Range<usize>, trace_file_name: &Option<String>) -> Result<()>
 {
     let mut vm: bvm::BvmState = bvm::BvmState::default();
-    bvm::execute_code(&mut vm, word_vector, pc_range, trace_file_name)?;
+    vm.insert_code(word_vector).context("Could not insert code")?;
+    vm.execute_code(pc_range, trace_file_name)?;
     println!("PROGRAM FINISHED!");
     Ok(())
 }
@@ -112,7 +117,7 @@ fn compile_and_go(args: Vec<String>) -> Result<()>
     const PUT_COMMENTS: bool = false;
     const IS_COMPILE_AND_GO: bool = true;
 
-    let arg_struct = bvm_args_parse(args, IS_COMPILE_AND_GO)?;
+    let arg_struct = parser::bvm_args_parse(args, IS_COMPILE_AND_GO)?;
     let source_string = read_input(&arg_struct.input_file)?;
     let source_vector = clean_input(&source_string)?;
     let instruction_vector: Vec<Word> = basm::assemble_all(&source_vector, PUT_COMMENTS)
@@ -127,39 +132,9 @@ fn compile_and_go(args: Vec<String>) -> Result<()>
     Ok(())
 }
 
-fn asm_invocation_parse(mut args: Vec<String>) -> Result<BasmArgs>
-{
-    let mut arg_struct = BasmArgs::default();
-    args.remove(0);
-    args.reverse();
-    while let Some(word) = args.pop()
-    {
-        match word.as_str()
-        {
-            "-c" => arg_struct.output_encoding = EncodingType::HexC,
-            "-o" =>
-            {
-                let output_file_name = args.pop().ok_or_else(|| anyhow!("No output file name provided with -o!"))?;
-                arg_struct.output_file = output_file_name;
-            }
-            others =>
-            {
-                if others.ends_with(".basm")
-                {
-                    arg_struct.input_file = others.into();
-                }
-                else
-                {
-                    bail!("Invalid flag or file not ending in '.basm' found in compile and go invocation: '{others}'");
-                }
-            }
-        }
-    }
-    Ok(arg_struct)
-}
 fn asm_invocation(args: Vec<String>) -> Result<()>
 {
-    let arg_struct = asm_invocation_parse(args)?;
+    let arg_struct = parser::asm_invocation_parse(args)?;
     let put_comments = arg_struct.output_encoding == HexC;
 
     let source_string = read_input(&arg_struct.input_file)?;
@@ -175,88 +150,10 @@ fn asm_invocation(args: Vec<String>) -> Result<()>
     Ok(())
 }
 
-fn bvm_args_parse(mut args: Vec<String>, compile_and_go_flag: bool) -> Result<BvmArgs>
-{
-    args.remove(0);
-    args.reverse();
-    let mut arg_struct = BvmArgs::default();
-
-    while let Some(word) = args.pop()
-    {
-        match word.as_str()
-        {
-            "-r" =>
-            {
-                let Some(pc_range) = args.pop()
-                else
-                {
-                    bail!("Couldn't parse range, is missing.");
-                };
-
-                let Some((start, end)) = pc_range.split_once("..")
-                else
-                {
-                    bail!("Provided range does not include '..' got '{pc_range}.\nSynatx is START..END.");
-                };
-
-                let Ok(start) = start.parse::<usize>()
-                else
-                {
-                    bail!("Couldn't parse start range on index got {}.", start);
-                };
-
-                let Ok(end) = end.parse::<usize>()
-                else
-                {
-                    bail!("Couldn't parse end range on index got {}.", end);
-                };
-
-                ensure!(start >= end, "Start is less than end! This is invalid got a range of '{start}..{end}'");
-
-                arg_struct.pc_range = Range::from(start..end)
-            }
-            "-t" =>
-            {
-                let Some(trace_name) = args.pop()
-                else
-                {
-                    bail!("Couldn't parse trace name! Doesn't exist");
-                };
-
-                ensure!(trace_name.ends_with(".txt"), "Trace file must be a text file for now. End it with .txt");
-                arg_struct.trace_file_name = Some(trace_name);
-            }
-            others =>
-            {
-                if others.ends_with(".bvm") || (others.ends_with(".basm") && compile_and_go_flag)
-                {
-                    arg_struct.input_file = others.into();
-                }
-                else
-                {
-                    if compile_and_go_flag
-                    {
-                        bail!(
-                            "Invalid flag or file not ending in '.basm' found in compile and go invocation: '{others}'"
-                        );
-                    }
-                    else
-                    {
-                        bail!("Invalid flag or file not ending in '.bvm' found in run invocation: '{others}'");
-                    }
-                }
-            }
-        }
-    }
-
-    ensure!(!arg_struct.input_file.is_empty(), "No input file found!");
-    Ok(arg_struct)
-}
-
 fn run_invocation(args: Vec<String>) -> Result<()>
 {
     const IS_COMPILE_AND_GO: bool = false;
-    let arg_struct = bvm_args_parse(args, IS_COMPILE_AND_GO)?;
+    let arg_struct = parser::bvm_args_parse(args, IS_COMPILE_AND_GO)?;
     let word_vector = read_bvm_hex_to_strings(&arg_struct.input_file)?;
     run_bvm(word_vector, arg_struct.pc_range, &arg_struct.trace_file_name)?;
     Ok(())
@@ -265,9 +162,9 @@ fn run_invocation(args: Vec<String>) -> Result<()>
 fn main() -> Result<()>
 {
     let args: Vec<String> = env::args().skip(1).collect();
-    let argc = args.len();
+    let arg_count = args.len();
     ensure!(!args.is_empty(), "No args supplied, exiting.\n{HELP_MESSAGE}");
-    ensure!(argc >= 1, "Invalid number of args, got '{}' expected at least 1.\nPlease refer to -h", argc);
+    ensure!(arg_count >= 1, "Invalid number of args, got '{arg_count}' expected at least 1.\nPlease refer to -h");
 
     match args[0].to_lowercase().as_str()
     {
@@ -275,7 +172,7 @@ fn main() -> Result<()>
         "asm" => asm_invocation(args)?,
         "run" => run_invocation(args)?,
         "-h" | "--help" => println!("{HELP_MESSAGE}"),
-        _others => bail!("{_others} is not a valid flag. Must be either -i, asm, or run!"),
+        others => bail!("{others} is not a valid flag. Must be either -i, asm, or run!"),
     }
     println!("INVOCATION SUCCESSFUL");
     Ok(())

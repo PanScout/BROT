@@ -1,4 +1,4 @@
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 
 use arbitrary_int::u40;
 
@@ -64,6 +64,8 @@ pub const LONG_IMM_FIELD: BitRange = BitRange::new(26, 0);
 pub const DATA_FIELD: BitRange = BitRange::new(39, 0);
 
 pub const MEM_SIZE: usize = 1 << 16;
+pub const ROM_SIZE: usize = 8192;
+pub const ROM_RANGE: Range<usize> = 0usize..ROM_SIZE;
 
 pub const MASK_46: u64 = WORD_FIELD.mask();
 pub const MASK_40: u64 = DATA_FIELD.mask();

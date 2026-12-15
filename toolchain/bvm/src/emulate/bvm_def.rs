@@ -1,13 +1,12 @@
 use arbitrary_int::u5;
 use isa::{
+    TokenStruct,
     constants::*,
     types::{TypeLabel, Word},
 };
 use strum::*;
 
-use std::fmt::Write;
-
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Display, IntoStaticStr)]
 pub enum BvmFlags
@@ -41,13 +40,110 @@ impl BvmState
         self.gpr[idx.value() as usize] = val;
     }
 
+    #[must_use]
     pub fn read_gpr(&self, idx: u5) -> Word
     {
         self.gpr[idx.value() as usize]
     }
 
+    pub fn get_instruction(&self, pc: usize) -> Result<Word>
+    {
+        ensure!(pc < ROM_SIZE, "PC out of bounds for ROM");
+        let ret = self.mem[pc];
+        ensure!(ret.tag == TypeLabel::INSTRUCTION, "Extracted a non-Instruction from ROM, got {}", ret.tag);
+        Ok(ret)
+    }
+
+    pub fn clear_code(&mut self)
+    {
+        self.mem[ROM_RANGE].iter_mut().for_each(|w| *w = Word::default());
+    }
+
+    pub fn insert_code(&mut self, code: Vec<Word>) -> Result<()>
+    {
+        const {
+            assert!(ROM_SIZE < MEM_SIZE);
+        }
+        ensure!(
+            !code[ROM_RANGE].iter().any(|w| w.tag == TypeLabel::INSTRUCTION),
+            "VM already includes some code in ROM. Please clear first"
+        );
+        ensure!(
+            code.len() <= ROM_SIZE,
+            "Code cannot fit into VM's ROM, max number of words is {ROM_SIZE} got {}",
+            code.len()
+        );
+        for i in ROM_RANGE
+        {
+            self.mem[i] = code[i];
+        }
+        Ok(())
+    }
+    pub fn step(&mut self, token: &TokenStruct) -> Result<()>
+    {
+        use crate::emulate::*;
+        use isa::types::labels::InstructionGroup::*;
+        match token.group
+        {
+            RTYPE => process_r_type(self, token)?,
+            ITYPE => process_i_type(self, token)?,
+            VRTYPE => process_vr_type(self, token)?,
+            VITYPE => process_vi_type(self, token)?,
+            STYPE => todo!(),
+            BTYPE => todo!(),
+            UTYPE => todo!(),
+            JTYPE => todo!(),
+            CTYPE => todo!(),
+            LTYPE => todo!(),
+            PTYPE => todo!(),
+            QTYPE => todo!(),
+            MITYPE => todo!(),
+            MRTYPE => todo!(),
+        }
+        self.pc += 1;
+        Ok(())
+    }
+
+    pub fn execute_code(
+        &mut self,
+        print_range: std::range::Range<usize>,
+        trace_file_name: &Option<String>,
+    ) -> Result<()>
+    {
+        let mut trace_buf = String::with_capacity(3600);
+        let trace_flag: bool = trace_file_name.is_some();
+
+        while self.pc < ROM_SIZE
+        {
+            let tokens = self
+                .get_instruction(self.pc)
+                .with_context(|| format!("Could not extract instruction, at {}", self.pc))?
+                .disassemble()
+                .with_context(|| {
+                    format!(
+                        "PC '{:?}': Could not disassemble instruction '{:?}''",
+                        self.pc,
+                        self.get_instruction(self.pc)
+                    )
+                })?;
+            if trace_flag && print_range.contains(&self.pc)
+            {
+                self.print_status(&mut trace_buf)
+                    .with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
+            }
+            self.step(&tokens).with_context(|| format!("VM faulted at step {}", self.pc))?;
+        }
+        if let Some(trace_path) = trace_file_name
+        {
+            std::fs::write(trace_path, trace_buf)
+                .with_context(|| format!("Issue writing trace to path {trace_path}"))?;
+        }
+        Ok(())
+    }
+
     pub fn print_status(&self, trace_string: &mut String) -> Result<()>
     {
+        use std::fmt::Write;
         const BORDER: &str = concat!(
             "================",
             "================",
@@ -113,7 +209,7 @@ impl BvmState
         writeln!(trace_string, "{BORDER}")?;
         for i in 0..=MAX_GPR_INDEX
         {
-            let w = self.read_gpr(u5::new(i as u8));
+            let w = self.read_gpr(u5::new(u8::try_from(i)?));
             let raw = u64::from(w.get_data()) & MASK_40;
             writeln!(
                 trace_string,
@@ -136,7 +232,7 @@ impl Default for BvmState
         let mem: Vec<Word> = Vec::with_capacity(MEM_SIZE);
         Self {
             pc: Default::default(),
-            status: Default::default(),
+            status: StatusReg::default(),
             gpr: Default::default(),
             viewr: Default::default(),
             mem,
