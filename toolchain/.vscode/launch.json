@@ -15,7 +15,7 @@
                     "--bin=brot"
                 ]
             },
-            "args": ["-i", "test-files/binary_imm.basm", "-t", "trace.txt"]
+            "args": ["-i", "test-files/pi.basm"]
         },
         {
             "name": "Debug unit tests in executable 'brot'",

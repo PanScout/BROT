@@ -1,6 +1,7 @@
+use std::cmp::min;
+
 use arbitrary_int::u5;
 use isa::{
-    TokenStruct,
     constants::*,
     types::{TypeLabel, Word},
 };
@@ -31,6 +32,7 @@ pub struct BvmState
     gpr: [Word; NUM_OF_GPR],
     viewr: [(Word, Word); 16],
     mem: Vec<Word>,
+    highest_code_addr: usize,
 }
 
 impl BvmState
@@ -46,11 +48,16 @@ impl BvmState
         self.gpr[idx.value() as usize]
     }
 
-    pub fn get_instruction(&self, pc: usize) -> Result<Word>
+    pub fn get_instruction(&self) -> Result<Word>
     {
-        ensure!(pc < ROM_SIZE, "PC out of bounds for ROM");
-        let ret = self.mem[pc];
-        ensure!(ret.tag == TypeLabel::INSTRUCTION, "Extracted a non-Instruction from ROM, got {}", ret.tag);
+        ensure!(self.pc < ROM_SIZE, "PC out of bounds for ROM");
+        let ret = self.mem[self.pc];
+        ensure!(
+            ret.tag == TypeLabel::INSTRUCTION,
+            "Extracted a non-Instruction from ROM, got {} at address {}",
+            ret.tag,
+            self.pc
+        );
         Ok(ret)
     }
 
@@ -64,8 +71,9 @@ impl BvmState
         const {
             assert!(ROM_SIZE < MEM_SIZE);
         }
+
         ensure!(
-            !code[ROM_RANGE].iter().any(|w| w.tag == TypeLabel::INSTRUCTION),
+            !self.mem[ROM_RANGE].iter().any(|w| w.tag == TypeLabel::INSTRUCTION),
             "VM already includes some code in ROM. Please clear first"
         );
         ensure!(
@@ -73,22 +81,29 @@ impl BvmState
             "Code cannot fit into VM's ROM, max number of words is {ROM_SIZE} got {}",
             code.len()
         );
-        for i in ROM_RANGE
+        self.highest_code_addr = code.len();
+        for (i, w) in code.iter().enumerate()
         {
-            self.mem[i] = code[i];
+            self.mem[i] = *w;
         }
         Ok(())
     }
-    pub fn step(&mut self, token: &TokenStruct) -> Result<()>
+    pub fn step(&mut self) -> Result<()>
     {
         use crate::emulate::*;
         use isa::types::labels::InstructionGroup::*;
+        let token = self
+            .get_instruction()
+            .with_context(|| format!("Couldn't step function at PC:{}, got an invalid instruction", self.pc))?
+            .disassemble()
+            .with_context(|| format!("Couldn't disassemble instruction at PC:{}", self.pc))?;
+
         match token.group
         {
-            RTYPE => process_r_type(self, token)?,
-            ITYPE => process_i_type(self, token)?,
-            VRTYPE => process_vr_type(self, token)?,
-            VITYPE => process_vi_type(self, token)?,
+            RTYPE => self.process_r_type(&token)?,
+            ITYPE => self.process_i_type(&token)?,
+            VRTYPE => self.process_vr_type(&token)?,
+            VITYPE => self.process_vi_type(&token)?,
             STYPE => todo!(),
             BTYPE => todo!(),
             UTYPE => todo!(),
@@ -113,26 +128,21 @@ impl BvmState
         let mut trace_buf = String::with_capacity(3600);
         let trace_flag: bool = trace_file_name.is_some();
 
-        while self.pc < ROM_SIZE
+        while self.pc < min(ROM_SIZE, self.highest_code_addr)
         {
-            let tokens = self
-                .get_instruction(self.pc)
-                .with_context(|| format!("Could not extract instruction, at {}", self.pc))?
-                .disassemble()
-                .with_context(|| {
-                    format!(
-                        "PC '{:?}': Could not disassemble instruction '{:?}''",
-                        self.pc,
-                        self.get_instruction(self.pc)
-                    )
-                })?;
             if trace_flag && print_range.contains(&self.pc)
             {
                 self.print_status(&mut trace_buf)
                     .with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
             }
-            self.step(&tokens).with_context(|| format!("VM faulted at step {}", self.pc))?;
+            self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
         }
+
+        if trace_flag && print_range.contains(&self.pc)
+        {
+            self.print_status(&mut trace_buf).with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
+        }
+
         if let Some(trace_path) = trace_file_name
         {
             std::fs::write(trace_path, trace_buf)
@@ -229,12 +239,13 @@ impl Default for BvmState
 {
     fn default() -> Self
     {
-        let mem: Vec<Word> = Vec::with_capacity(MEM_SIZE);
+        let mem: Vec<Word> = vec![Word::default(); MEM_SIZE];
         Self {
             pc: Default::default(),
             status: StatusReg::default(),
             gpr: Default::default(),
             viewr: Default::default(),
+            highest_code_addr: usize::default(),
             mem,
         }
     }

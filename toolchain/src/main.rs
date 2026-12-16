@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use basm::{clean_input, read_input};
 use isa::{
-    constants::MEM_SIZE,
+    constants::ROM_RANGE,
     types::{
         EncodingType::{self, HexC},
         Word,
@@ -71,7 +71,7 @@ impl Default for BvmArgs
 {
     fn default() -> Self
     {
-        Self { input_file: String::default(), trace_file_name: Option::default(), pc_range: Range::from(0..MEM_SIZE) }
+        Self { input_file: String::default(), trace_file_name: Option::default(), pc_range: ROM_RANGE.into() }
     }
 }
 

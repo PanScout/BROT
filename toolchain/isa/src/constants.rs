@@ -63,8 +63,8 @@ pub const LONG_IMM_FIELD: BitRange = BitRange::new(26, 0);
 
 pub const DATA_FIELD: BitRange = BitRange::new(39, 0);
 
-pub const MEM_SIZE: usize = 1 << 16;
-pub const ROM_SIZE: usize = 8192;
+pub const MEM_SIZE: usize = 1 << 8;
+pub const ROM_SIZE: usize = MEM_SIZE / 4;
 pub const ROM_RANGE: Range<usize> = 0usize..ROM_SIZE;
 
 pub const MASK_46: u64 = WORD_FIELD.mask();
