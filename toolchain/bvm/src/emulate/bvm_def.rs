@@ -68,10 +68,6 @@ impl BvmState
 
     pub fn insert_code(&mut self, code: Vec<Word>) -> Result<()>
     {
-        const {
-            assert!(ROM_SIZE < MEM_SIZE);
-        }
-
         ensure!(
             !self.mem[ROM_RANGE].iter().any(|w| w.tag == TypeLabel::INSTRUCTION),
             "VM already includes some code in ROM. Please clear first"
@@ -82,9 +78,9 @@ impl BvmState
             code.len()
         );
         self.highest_code_addr = code.len();
-        for (i, w) in code.iter().enumerate()
+        for (i, w) in code.into_iter().enumerate()
         {
-            self.mem[i] = *w;
+            self.mem[i] = w;
         }
         Ok(())
     }
@@ -119,11 +115,7 @@ impl BvmState
         Ok(())
     }
 
-    pub fn execute_code(
-        &mut self,
-        print_range: std::range::Range<usize>,
-        trace_file_name: &Option<String>,
-    ) -> Result<()>
+    pub fn execute_code(&mut self, print_range: std::range::Range<usize>, trace_file_name: Option<&str>) -> Result<()>
     {
         let mut trace_buf = String::with_capacity(3600);
         let trace_flag: bool = trace_file_name.is_some();

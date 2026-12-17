@@ -44,8 +44,8 @@ pub fn add(a: &Word, b: &Word) -> Result<AluResult>
             let y_word = Word { tag: a.tag, data };
             Ok((y_word, BvmFlags::ModularWrap(mod_flag)))
         }
-        UPACKED => Ok((a.apply_to_lane_unsigned(b, u8::saturating_add), BvmFlags::Null())),
-        SPACKED => Ok((a.apply_to_lane_signed(b, i8::saturating_add), BvmFlags::Null())),
+        UPACKED => Ok((a.apply_to_lane_unsigned(b, u8::saturating_add), Null())),
+        SPACKED => Ok((a.apply_to_lane_signed(b, i8::saturating_add), Null())),
         SINT | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 =>
         {
             let a_val = a.get_i40();
@@ -808,9 +808,44 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
 }
 /// Performs division a/b. Types must be the same for this. Returns the dividend floored. so 5/2 = 2.
 /// Type equality is enforced
-pub fn div(_a: &Word, _b: &Word) -> Result<AluResult>
+pub fn div(a: &Word, b: &Word) -> Result<AluResult>
 {
-    todo!()
+    ensure_same_tag(a, b)?;
+    use isa::TypeLabel::*;
+    match a.tag
+    {
+        UINT =>
+        {
+            let a_val = a.get_u40();
+            let b_val = b.get_u40();
+            ensure!(b_val != ZERO, "Division by zero!");
+            let y = Word { tag: a.tag, data: a_val.saturating_div(b_val) };
+            Ok((y, BvmFlags::Saturated(false)))
+        }
+        UMOD =>
+        {
+            let a_val = a.get_u40();
+            let b_val = b.get_u40();
+            ensure!(b_val != ZERO, "Division by zero!");
+            let (y_val, mod_flag) = a_val.overflowing_div(b_val);
+            let y = Word { tag: a.tag, data: y_val };
+            Ok((y, BvmFlags::ModularWrap(mod_flag)))
+        }
+        SINT => todo!(),
+        SMOD => todo!(),
+        UPACKED => todo!(),
+        SPACKED => todo!(),
+        BOOL => todo!(),
+        Q31_8 => todo!(),
+        Q23_16 => todo!(),
+        Q19_20 => todo!(),
+        Q15_24 => todo!(),
+        Q7_32 => todo!(),
+        FREE | VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT =>
+        {
+            bail!("{} is not an arithmetic type. Can't perform division", a.tag)
+        }
+    }
 }
 pub fn rem(_a: &Word, _b: &Word) -> Result<AluResult>
 {

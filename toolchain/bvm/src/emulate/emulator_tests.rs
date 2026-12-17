@@ -18,11 +18,6 @@ fn w(tag: TypeLabel, raw: u64) -> Word
     Word { tag, data: u40::masked_new(raw) }
 }
 
-fn i(tag: ImmTypeLabel, raw: u64) -> Imm
-{
-    Imm { datatype: tag, imm_val: ImmVal::Full(u40::masked_new(raw)) }
-}
-
 fn fp(x: f64, frac: i32) -> u64
 {
     let ret = u40::masked_new((f64::abs(x) * 2.0_f64.powi(frac)).round() as u64);

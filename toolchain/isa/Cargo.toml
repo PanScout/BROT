@@ -5,15 +5,15 @@ edition = "2024"
 description = "ISA definition crate, including bit fields, words, enums etc"
 
 [dependencies]
-anyhow = "1.0.104"
-arbitrary-int = "2.2.0"
-num_enum = "0.7.6"
-pretty_assertions = "1.4.1"
-strum = { version = "0.28.0", features = ["derive"] }
+anyhow = { workspace = true }
+arbitrary-int = { workspace = true }
+num_enum = { workspace = true }
+pretty_assertions = { workspace = true }
+strum = { workspace = true, features = ["derive"] }
 
 [lib]
 path = "src/isa.rs"
 
 [dev-dependencies]
-pretty_assertions = "1.4.1"
-test-case = {version = "3.4.1", path = "/Users/mwd/Developer/slop/crates/test_cases"}
+pretty_assertions = { workspace = true }
+test-case = { workspace = true }

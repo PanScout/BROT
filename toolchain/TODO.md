@@ -9,13 +9,13 @@
 - [x] Fixed packed immediates with spaces breaking operand spiltter.
 - [x] Spilt immediate expansion into its own phase
 - [x] Rewrite as a single binary wiring everthing together
-- [ ] Intergrate instructions as lower half of memory space fo Bvm VM
-- [ ] Fix process types to switch on operands entirely, no option desstructing hackery
-- [ ] Convert conversion functions to TryFrom and From
-- [ ] Accept functions/Closures for packed stuff
-- [ ] Do intergration test String -> Execution.
+- [x] Intergrate instructions as lower half of memory space fo Bvm VM
+- [x] Fix process types to switch on operands entirely, no option desstructing hackery
+- [x] Convert conversion functions to TryFrom and From
+- [x] Accept functions/Closures for packed stuff
+- [x] Multi-base immediate for packed.
 - [ ] Finish all ALU ops
-- [ ] Multi-base immediate for packed.
+- [ ] Do intergration test String -> Execution.
 
 ## PHASE 1 - V0
 

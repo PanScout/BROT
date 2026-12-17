@@ -66,6 +66,7 @@ pub const DATA_FIELD: BitRange = BitRange::new(39, 0);
 pub const MEM_SIZE: usize = 1 << 8;
 pub const ROM_SIZE: usize = MEM_SIZE / 4;
 pub const ROM_RANGE: Range<usize> = 0usize..ROM_SIZE;
+const _: () = assert!(ROM_SIZE < MEM_SIZE);
 
 pub const MASK_46: u64 = WORD_FIELD.mask();
 pub const MASK_40: u64 = DATA_FIELD.mask();

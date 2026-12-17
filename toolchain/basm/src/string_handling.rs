@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use arbitrary_int::traits::Integer;
 use arbitrary_int::{u5, u18, u23, u40};
+use isa::ImmTypeLabel::{SPACKED, UPACKED};
 use isa::constants::{
     MAX_OP_COUNT, SIGNED_FULL_RANGE, SIGNED_LONG_RANGE, SIGNED_SHORT_RANGE, UNSIGNED_FULL_RANGE, UNSIGNED_LONG_RANGE,
     UNSIGNED_SHORT_RANGE, VALID_OP_COUNTS,
@@ -219,29 +220,32 @@ fn check_tokens(token: &TokenStruct) -> Result<()>
 }
 pub fn process_imm(imm_str: &str) -> Result<Imm>
 {
-    let imm_spilt_str: SmallVec<[&str; 2]> = imm_str.split(':').map(|s| s.strip_suffix(';').unwrap_or(s)).collect();
+    let (imm_data_str, imm_type_str) = imm_str
+        .split_once(':')
+        .with_context(|| format!("Could not spilt immediate string '{imm_str}', missing ':' or type"))
+        .map(|(s1, s2)| (s1.strip_suffix(';').unwrap_or(s1), s2.strip_suffix(';').unwrap_or(s2)))?;
+    //let imm_spilt_str: SmallVec<[&str; 2]> = imm_str.split(':').map(|s| s.strip_suffix(';').unwrap_or(s)).collect();
 
-    ensure!(
-        imm_spilt_str.len() == 2,
-        "Immediate did not spilt properly, does not contain type annotation or does not contain ':'. Immediate seen was '{imm_str}' and was spilt into '{imm_spilt_str:?}' with a length of {}",
-        imm_spilt_str.len()
-    );
+    //ensure!(
+    //    imm_spilt_str.len() == 2,
+    //    "Immediate did not spilt properly, does not contain type annotation or does not contain ':'. Immediate seen was '{imm_str}' and was spilt into '{imm_spilt_str:?}' with a length of {}",
+    //    imm_spilt_str.len()
+    //);
 
-    let imm_type: ImmTypeLabel = ImmTypeLabel::from_str(imm_spilt_str[1])
-        .with_context(|| format!("Couldn't convert immediate type. Immediate was '{}'", imm_spilt_str[1]))?;
-    let imm_str = imm_spilt_str[0];
+    let imm_type: ImmTypeLabel = ImmTypeLabel::from_str(imm_type_str)
+        .with_context(|| format!("Couldn't convert immediate type. Immediate was '{}'", imm_type_str))?;
 
-    let (digits, base): (&str, u32) = if let Some(d) = imm_str.strip_prefix("0X")
+    let (digits, base): (&str, u32) = if let Some(d) = imm_data_str.strip_prefix("0X")
     {
         (d, 16)
     }
-    else if let Some(d) = imm_str.strip_prefix("0B")
+    else if let Some(d) = imm_data_str.strip_prefix("0B")
     {
         (d, 2)
     }
     else
     {
-        (imm_str, 10)
+        (imm_data_str, 10)
     };
 
     let parsed_fixed = |frac_bits: u64| -> Result<u64> {
@@ -256,7 +260,7 @@ pub fn process_imm(imm_str: &str) -> Result<Imm>
     let parse_ipacked = || -> Result<u64> {
         // 5,4,3,2,1
         let mut ret = 0u64;
-        let mut packed_vals: SmallVec<[&str; 5]> = imm_str.split(',').map(|s| s.trim_ascii()).collect();
+        let mut packed_vals: SmallVec<[&str; 5]> = imm_data_str.split(',').map(|s| s.trim_ascii()).collect();
         ensure!(
             packed_vals.len() == 5,
             "Signed packed did not parse properly got {} lanes instead of 5",
@@ -283,7 +287,7 @@ pub fn process_imm(imm_str: &str) -> Result<Imm>
     let parse_upacked = || -> Result<u64> {
         // 5,4,3,2,1
         let mut ret = 0u64;
-        let mut packed_vals: SmallVec<[&str; 5]> = imm_str.split(',').map(|s| s.trim_ascii()).collect();
+        let mut packed_vals: SmallVec<[&str; 5]> = imm_data_str.split(',').map(|s| s.trim_ascii()).collect();
         ensure!(
             packed_vals.len() == 5,
             "Unsigned packed did not parse properly got {} lanes instead of 5",
@@ -341,46 +345,59 @@ pub fn process_imm(imm_str: &str) -> Result<Imm>
     {
         let val = val as i64;
 
-        if SIGNED_SHORT_RANGE.contains(&val)
-        {
-            imm_val = ImmVal::Short(u18::masked_new(val as i32));
-        }
-        else if SIGNED_LONG_RANGE.contains(&val)
-        {
-            imm_val = ImmVal::Long(u23::masked_new(val as i32));
-        }
-        else if SIGNED_FULL_RANGE.contains(&val)
+        if imm_type == SPACKED
         {
             imm_val = ImmVal::Full(u40::masked_new(val));
         }
         else
         {
-            bail!(
-                "Error signed immediate {}  of type {} does not fit into long immediate. Min is {} and Max is {}",
-                val as i64,
-                <&str>::from(imm_type),
-                SIGNED_FULL_RANGE.min().unwrap(),
-                SIGNED_FULL_RANGE.max().unwrap()
-            );
+            if SIGNED_SHORT_RANGE.contains(&val)
+            {
+                imm_val = ImmVal::Short(u18::masked_new(val as i32));
+            }
+            else if SIGNED_LONG_RANGE.contains(&val)
+            {
+                imm_val = ImmVal::Long(u23::masked_new(val as i32));
+            }
+            else if SIGNED_FULL_RANGE.contains(&val)
+            {
+                imm_val = ImmVal::Full(u40::masked_new(val));
+            }
+            else
+            {
+                bail!(
+                    "Error signed immediate {}  of type '{imm_type}' does not fit into long immediate. Min is {} and Max is {}",
+                    val as i64,
+                    SIGNED_FULL_RANGE.min().unwrap(),
+                    SIGNED_FULL_RANGE.max().unwrap()
+                );
+            }
         }
     }
     else
     {
-        if UNSIGNED_SHORT_RANGE.contains(&val)
+        if imm_type == UPACKED
         {
-            imm_val = ImmVal::Short(u18::new(val as u32));
-        }
-        else if UNSIGNED_LONG_RANGE.contains(&val)
-        {
-            imm_val = ImmVal::Long(u23::new(val as u32));
-        }
-        else if UNSIGNED_FULL_RANGE.contains(&val)
-        {
-            imm_val = ImmVal::Full(u40::new(val));
+            imm_val = ImmVal::Full(u40::masked_new(val));
         }
         else
         {
-            bail!("Unsigned Immediate {val} is too large to fit into a word!");
+            if UNSIGNED_SHORT_RANGE.contains(&val)
+            {
+                imm_val = ImmVal::Short(u18::new(val as u32));
+            }
+            else if UNSIGNED_LONG_RANGE.contains(&val)
+            {
+                imm_val = ImmVal::Long(u23::new(val as u32));
+            }
+            else if UNSIGNED_FULL_RANGE.contains(&val)
+            {
+                imm_val = ImmVal::Full(u40::new(val));
+            }
+            else
+            {
+                bail!("Unsigned Immediate {val} is too large to fit into a word!");
+            }
         }
     }
 

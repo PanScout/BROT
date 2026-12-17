@@ -103,12 +103,11 @@ fn read_bvm_hex_to_strings(input: &str) -> Result<Vec<Word>>
     Ok(word_vec)
 }
 
-fn run_bvm(word_vector: Vec<Word>, pc_range: Range<usize>, trace_file_name: &Option<String>) -> Result<()>
+fn run_bvm(word_vector: Vec<Word>, pc_range: Range<usize>, trace_file_name: Option<&str>) -> Result<()>
 {
     let mut vm: bvm::BvmState = bvm::BvmState::default();
     vm.insert_code(word_vector).context("Could not insert code")?;
     vm.execute_code(pc_range, trace_file_name)?;
-    println!("PROGRAM FINISHED!");
     Ok(())
 }
 //Run a basm file straight to tracing.
@@ -128,7 +127,7 @@ fn compile_and_go(args: Vec<String>) -> Result<()>
 
     println!("ASSEMBLY SUCCESSFUL");
     println!("Running..");
-    run_bvm(instruction_vector, arg_struct.pc_range, &arg_struct.trace_file_name)?;
+    run_bvm(instruction_vector, arg_struct.pc_range, arg_struct.trace_file_name.as_deref())?;
     Ok(())
 }
 
@@ -155,7 +154,7 @@ fn run_invocation(args: Vec<String>) -> Result<()>
     const IS_COMPILE_AND_GO: bool = false;
     let arg_struct = parser::bvm_args_parse(args, IS_COMPILE_AND_GO)?;
     let word_vector = read_bvm_hex_to_strings(&arg_struct.input_file)?;
-    run_bvm(word_vector, arg_struct.pc_range, &arg_struct.trace_file_name)?;
+    run_bvm(word_vector, arg_struct.pc_range, arg_struct.trace_file_name.as_deref())?;
     Ok(())
 }
 
@@ -172,7 +171,7 @@ fn main() -> Result<()>
         "asm" => asm_invocation(args)?,
         "run" => run_invocation(args)?,
         "-h" | "--help" => println!("{HELP_MESSAGE}"),
-        others => bail!("{others} is not a valid flag. Must be either -i, asm, or run!"),
+        others => bail!("{others} is not a valid arg. Must be either start with -i, asm, or run!"),
     }
     println!("INVOCATION SUCCESSFUL");
     Ok(())

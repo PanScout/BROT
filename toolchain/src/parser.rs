@@ -1,7 +1,7 @@
 use std::range::Range;
 
 use crate::BvmArgs;
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 pub(crate) fn bvm_args_parse(mut args: Vec<String>, compile_and_go_flag: bool) -> Result<BvmArgs>
 {
@@ -15,46 +15,32 @@ pub(crate) fn bvm_args_parse(mut args: Vec<String>, compile_and_go_flag: bool) -
         {
             "-r" =>
             {
-                let Some(pc_range) = args.pop()
-                else
-                {
-                    bail!("Couldn't parse range, is missing.");
-                };
+                let pc_range = args.pop().context("Couldn't parse range, is missing from -r")?;
 
-                let Some((start, end)) = pc_range.split_once("..")
-                else
-                {
-                    bail!("Provided range does not include '..' got '{pc_range}.\nSynatx is START..END.");
-                };
+                let (start, end) = pc_range.split_once("..").with_context(|| {
+                    format!("Provided range does not include '..' got '{pc_range}.\nSynatx is START..END.")
+                })?;
 
-                let Ok(start) = start.parse::<usize>()
-                else
-                {
-                    bail!("Couldn't parse start range on index got {start}.");
-                };
+                let start = start
+                    .parse::<usize>()
+                    .with_context(|| format!("Couldn't parse start range on index got {start}."))?;
 
-                let Ok(end) = end.parse::<usize>()
-                else
-                {
-                    bail!("Couldn't parse end range on index got {end}.");
-                };
+                let end =
+                    end.parse::<usize>().with_context(|| format!("Couldn't parse end range on index got {end}."))?;
 
-                ensure!(start >= end, "Start is less than end! This is invalid got a range of '{start}..{end}'");
+                ensure!(start <= end, "Start is less than end! This is invalid got a range of '{start}..{end}'");
 
                 arg_struct.pc_range = Range::from(start..end);
             }
             "-t" =>
             {
-                let Some(trace_name) = args.pop()
-                else
-                {
-                    bail!("Couldn't parse trace name! Doesn't exist");
-                };
+                let trace_name = args.pop().context("Couldn't parse trace name! Doesn't exist")?;
 
                 ensure!(
                     trace_name.to_ascii_lowercase().ends_with(".txt"),
                     "Trace file must be a text file for now. End it with .txt"
                 );
+
                 arg_struct.trace_file_name = Some(trace_name);
             }
             others =>
@@ -93,7 +79,7 @@ pub(crate) fn asm_invocation_parse(mut args: Vec<String>) -> Result<crate::BasmA
             "-c" => arg_struct.output_encoding = isa::EncodingType::HexC,
             "-o" =>
             {
-                let output_file_name = args.pop().ok_or_else(|| anyhow!("No output file name provided with -o!"))?;
+                let output_file_name = args.pop().context("No output file name provided with -o!")?;
                 arg_struct.output_file = output_file_name;
             }
             others =>
@@ -109,5 +95,6 @@ pub(crate) fn asm_invocation_parse(mut args: Vec<String>) -> Result<crate::BasmA
             }
         }
     }
+
     Ok(arg_struct)
 }

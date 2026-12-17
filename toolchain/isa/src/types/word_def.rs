@@ -103,7 +103,7 @@ impl Word
             .with_context(|| format!("C-type instruction has invalid target type of '{}'", target_type))
     }
 
-    fn get_imm(self) -> Result<Imm>
+    fn encode_imm(self) -> Result<Imm>
     {
         pretty_assertions::assert_eq!(self.get_label()?.group(), InstructionGroup::ITYPE);
         let arg_count = self.get_label()?.get_arg_count();
@@ -176,12 +176,12 @@ impl Word
             (ITYPE, Three) =>
             {
                 let rs1 = self.get_rs1();
-                let imm = self.get_imm()?;
+                let imm = self.encode_imm()?;
                 Ok(TokenStruct { label, group, operands: Operands::IType3 { rd, rs1, imm } })
             }
             (ITYPE, Two) =>
             {
-                let imm = self.get_imm()?;
+                let imm = self.encode_imm()?;
                 Ok(TokenStruct { label, group, operands: Operands::IType2 { rd, imm } })
             }
             _others => todo!("not done yet"),
@@ -366,6 +366,26 @@ impl Word
             y.set_spacked(lane_result, i);
         }
         y
+    }
+
+    fn get_upacked_array(&self) -> [u8; 5]
+    {
+        let mut ret: [u8; 5] = [0; 5];
+        for i in 0..PACKED_LANES
+        {
+            ret[i as usize] = self.get_upacked(i);
+        }
+        ret
+    }
+
+    fn get_spacked_array(&self) -> [i8; 5]
+    {
+        let mut ret: [i8; 5] = [0; 5];
+        for i in 0..PACKED_LANES
+        {
+            ret[i as usize] = self.get_spacked(i);
+        }
+        ret
     }
 }
 
