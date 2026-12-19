@@ -7,6 +7,8 @@ use super::*;
 use crate::BvmFlags::Saturated;
 use crate::{alu::shl, emulate::alu::*};
 
+use isa::utils::float_to_fixed;
+
 const SIGNED_MAX: i64 = *SIGNED_FULL_RANGE.end();
 const SIGNED_MIN: i64 = *SIGNED_FULL_RANGE.start();
 
@@ -37,18 +39,6 @@ fn to_spacked(a: [i8; 5]) -> Word
         ret.set_spacked(a[i as usize], i);
     }
     ret
-}
-
-//Maps a floating point literal to a fixed point.
-fn fp(x: f64, frac: i32) -> u64
-{
-    let ret = u40::masked_new((f64::abs(x) * 2.0_f64.powi(frac)).round() as u64);
-    if x < 0.0
-    {
-        return ret.value().wrapping_neg() & MASK_40;
-    }
-    dbg!(ret.value());
-    ret.value() as i64 as u64
 }
 
 #[test_case(TypeLabel::UINT, 2, 3 => 5 ; "uint basic")]
@@ -188,64 +178,62 @@ fn test_shr(l: TypeLabel, a: u64, b: u64) -> u64
     u40::masked_new(shr(&w(l, a), &w(UINT, b)).unwrap().0.data).value()
 }
 
-static FRAC: i32 = 8;
-static FRAC_TYPE: TypeLabel = TypeLabel::Q31_8;
-#[test_case(FRAC_TYPE, fp(0.0, FRAC),   fp(5.0, FRAC)    => fp(0.0, FRAC)    ; "zero times pos")]
-#[test_case(FRAC_TYPE, fp(-3.0, FRAC),  fp(0.0, FRAC)    => fp(0.0, FRAC)    ; "neg times zero")]
-#[test_case(FRAC_TYPE, fp(1.0, FRAC),   fp(-7.25, FRAC)  => fp(-7.25, FRAC)  ; "one times neg")]
-#[test_case(FRAC_TYPE, fp(-1.0, FRAC),  fp(-1.0, FRAC)   => fp(1.0, FRAC)    ; "neg one squared")]
-#[test_case(FRAC_TYPE, fp(-4.5, FRAC),  fp(-4.5, FRAC)   => fp(20.25, FRAC)  ; "basic q test")]
-#[test_case(FRAC_TYPE, fp(-4.5, FRAC),  fp(4.5, FRAC)    => fp(-20.25, FRAC) ; "neg times pos")]
-#[test_case(FRAC_TYPE, fp(4.5, FRAC),   fp(-4.5, FRAC)   => fp(-20.25, FRAC) ; "pos times neg")]
-#[test_case(FRAC_TYPE, fp(0.5, FRAC),   fp(0.5, FRAC)    => fp(0.25, FRAC)   ; "half squared")]
-#[test_case(FRAC_TYPE, fp(-0.5, FRAC),  fp(0.5, FRAC)    => fp(-0.25, FRAC)  ; "neg half times half")]
-#[test_case(FRAC_TYPE, fp(1.5, FRAC),   fp(-2.5, FRAC)   => fp(-3.75, FRAC)  ; "mixed fractions")]
-#[test_case(FRAC_TYPE, fp(-0.75, FRAC), fp(-0.75, FRAC)  => fp(0.5625, FRAC) ; "neg three quarters squared")]
-#[test_case(FRAC_TYPE, fp(0.00390625, FRAC), fp(1.0, FRAC)    => fp(0.00390625, FRAC)  ; "lsb times one")]
-#[test_case(FRAC_TYPE, fp(0.0625, FRAC),     fp(0.0625, FRAC) => fp(0.00390625, FRAC)  ; "product is one lsb")]
-#[test_case(FRAC_TYPE, fp(-0.0625, FRAC),    fp(0.0625, FRAC) => fp(-0.00390625, FRAC) ; "product is neg one lsb")]
-#[test_case(FRAC_TYPE, fp(0.0625, FRAC),      fp(0.03125, FRAC)    => fp(0.00390625, FRAC)  ; "exact half lsb rounds up")]
-#[test_case(FRAC_TYPE, fp(-0.0625, FRAC),     fp(0.03125, FRAC)    => fp(0.0, FRAC)         ; "neg half lsb rounds to zero")]
-#[test_case(FRAC_TYPE, fp(0.75, FRAC),        fp(0.00390625, FRAC) => fp(0.00390625, FRAC)  ; "three quarter lsb rounds up")]
-#[test_case(FRAC_TYPE, fp(-0.75, FRAC),       fp(0.00390625, FRAC) => fp(-0.00390625, FRAC) ; "neg three quarter lsb rounds down")]
-#[test_case(FRAC_TYPE, fp(0.25, FRAC),        fp(0.00390625, FRAC) => fp(0.0, FRAC)         ; "quarter lsb rounds to zero")]
-#[test_case(FRAC_TYPE, fp(-0.00390625, FRAC), fp(0.00390625, FRAC) => fp(0.0, FRAC)         ; "neg tiny rounds to zero")]
-#[test_case(FRAC_TYPE, fp(1024.0, FRAC),   fp(-1024.0, FRAC) => fp(-1048576.0, FRAC)    ; "large neg")]
-#[test_case(FRAC_TYPE, fp(32768.0, FRAC),  fp(32768.0, FRAC) => fp(1073741824.0, FRAC)  ; "two to the thirty")]
-#[test_case(FRAC_TYPE, fp(-32768.0, FRAC), fp(65536.0, FRAC) => fp(-2147483648.0, FRAC) ; "most negative value")]
-#[test_case(FRAC_TYPE, fp(46340.0, FRAC),  fp(46340.0, FRAC) => fp(2147395600.0, FRAC)  ; "just under max")]
-#[test_case(FRAC_TYPE, fp(2147483647.99609375, FRAC), fp(1.0, FRAC)  => fp(2147483647.99609375, FRAC)  ; "max times one")]
-#[test_case(FRAC_TYPE, fp(2147483647.99609375, FRAC), fp(-1.0, FRAC) => fp(-2147483647.99609375, FRAC) ; "max times neg one")]
-#[test_case(FRAC_TYPE, fp(-2147483648.0, FRAC), fp(1.0, FRAC)        => fp(-2147483648.0, FRAC)        ; "min times one")]
-#[test_case(FRAC_TYPE, fp(65536.0, FRAC),  fp(65536.0, FRAC)  => fp(2147483647.99609375, FRAC) ; "sat pos times pos")]
-#[test_case(FRAC_TYPE, fp(-65536.0, FRAC), fp(-65536.0, FRAC) => fp(2147483647.99609375, FRAC) ; "sat neg times neg")]
-#[test_case(FRAC_TYPE, fp(46341.0, FRAC),  fp(46341.0, FRAC)  => fp(2147483647.99609375, FRAC) ; "sat just over max")]
-#[test_case(FRAC_TYPE, fp(-2147483648.0, FRAC), fp(-1.0, FRAC) => fp(2147483647.99609375, FRAC) ; "sat min times neg one")]
-#[test_case(FRAC_TYPE, fp(2147483647.99609375, FRAC), fp(2147483647.99609375, FRAC) => fp(2147483647.99609375, FRAC) ; "sat max squared")]
-#[test_case(FRAC_TYPE, fp(-65536.0, FRAC), fp(65536.0, FRAC)  => fp(-2147483648.0, FRAC) ; "sat neg times pos")]
-#[test_case(FRAC_TYPE, fp(65536.0, FRAC),  fp(-65536.0, FRAC) => fp(-2147483648.0, FRAC) ; "sat pos times neg")]
-#[test_case(FRAC_TYPE, fp(-2147483648.0, FRAC), fp(2.0, FRAC)  => fp(-2147483648.0, FRAC) ; "sat min times two")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(0.0, 8),   float_to_fixed(5.0, 8)    => float_to_fixed(0.0, 8)    ; "zero times pos")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-3.0, 8),  float_to_fixed(0.0, 8)    => float_to_fixed(0.0, 8)    ; "neg times zero")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(1.0, 8),   float_to_fixed(-7.25, 8)  => float_to_fixed(-7.25, 8)  ; "one times neg")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-1.0, 8),  float_to_fixed(-1.0, 8)   => float_to_fixed(1.0, 8)    ; "neg one squared")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-4.5, 8),  float_to_fixed(-4.5, 8)   => float_to_fixed(20.25, 8)  ; "neg times neg")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-4.5, 8),  float_to_fixed(4.5, 8)    => float_to_fixed(-20.25, 8) ; "neg times pos")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(4.5, 8),   float_to_fixed(-4.5, 8)   => float_to_fixed(-20.25, 8) ; "pos times neg")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(0.5, 8),   float_to_fixed(0.5, 8)    => float_to_fixed(0.25, 8)   ; "half squared")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-0.5, 8),  float_to_fixed(0.5, 8)    => float_to_fixed(-0.25, 8)  ; "neg half times half")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(1.5, 8),   float_to_fixed(-2.5, 8)   => float_to_fixed(-3.75, 8)  ; "mixed fractions")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-0.75, 8), float_to_fixed(-0.75, 8)  => float_to_fixed(0.5625, 8) ; "neg three quarters squared")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(0.00390625, 8), float_to_fixed(1.0, 8)    => float_to_fixed(0.00390625, 8)  ; "lsb times one")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(0.0625, 8),     float_to_fixed(0.0625, 8) => float_to_fixed(0.00390625, 8)  ; "product is one lsb")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-0.0625, 8),    float_to_fixed(0.0625, 8) => float_to_fixed(-0.00390625, 8) ; "product is neg one lsb")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(0.0625, 8),      float_to_fixed(0.03125, 8)    => float_to_fixed(0.00390625, 8)  ; "exact half lsb rounds up")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-0.0625, 8),     float_to_fixed(0.03125, 8)    => float_to_fixed(0.0, 8)         ; "neg half lsb rounds up to zero")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(0.75, 8),        float_to_fixed(0.00390625, 8) => float_to_fixed(0.00390625, 8)  ; "three quarter lsb rounds up")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-0.75, 8),       float_to_fixed(0.00390625, 8) => float_to_fixed(-0.00390625, 8) ; "neg three quarter lsb rounds down")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(0.25, 8),        float_to_fixed(0.00390625, 8) => float_to_fixed(0.0, 8)         ; "quarter lsb rounds down to zero")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-0.00390625, 8), float_to_fixed(0.00390625, 8) => float_to_fixed(0.0, 8)         ; "neg tiny rounds up to zero")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(1024.0, 8),   float_to_fixed(-1024.0, 8) => float_to_fixed(-1048576.0, 8)    ; "large pos times large neg")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(32768.0, 8),  float_to_fixed(32768.0, 8) => float_to_fixed(1073741824.0, 8)  ; "two to the thirty")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-32768.0, 8), float_to_fixed(65536.0, 8) => float_to_fixed(-2147483648.0, 8) ; "product is exactly min")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(46340.0, 8),  float_to_fixed(46340.0, 8) => float_to_fixed(2147395600.0, 8)  ; "just under max")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(2147483647.99609375, 8), float_to_fixed(1.0, 8)  => float_to_fixed(2147483647.99609375, 8)  ; "max times one")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(2147483647.99609375, 8), float_to_fixed(-1.0, 8) => float_to_fixed(-2147483647.99609375, 8) ; "max times neg one")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-2147483648.0, 8), float_to_fixed(1.0, 8)        => float_to_fixed(-2147483648.0, 8)        ; "min times one")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(65536.0, 8),  float_to_fixed(65536.0, 8)  => float_to_fixed(2147483647.99609375, 8) ; "sat pos times pos")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-65536.0, 8), float_to_fixed(-65536.0, 8) => float_to_fixed(2147483647.99609375, 8) ; "sat neg times neg")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(46341.0, 8),  float_to_fixed(46341.0, 8)  => float_to_fixed(2147483647.99609375, 8) ; "sat just over max")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-2147483648.0, 8), float_to_fixed(-1.0, 8) => float_to_fixed(2147483647.99609375, 8) ; "sat min times neg one")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(2147483647.99609375, 8), float_to_fixed(2147483647.99609375, 8) => float_to_fixed(2147483647.99609375, 8) ; "sat max squared")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-65536.0, 8), float_to_fixed(65536.0, 8)  => float_to_fixed(-2147483648.0, 8) ; "sat neg times pos")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(65536.0, 8),  float_to_fixed(-65536.0, 8) => float_to_fixed(-2147483648.0, 8) ; "sat pos times neg")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-2147483648.0, 8), float_to_fixed(2.0, 8)  => float_to_fixed(-2147483648.0, 8) ; "sat min times two")]
 fn test_mul_8(l: TypeLabel, a: u64, b: u64) -> u64
 {
     mul(&w(l, a), &w(l, b)).unwrap().0.data.value()
 }
 
-#[test_case(FRAC_TYPE, fp(4.5, FRAC),       fp(-4.5, FRAC)   => BvmFlags::Saturated(false) ; "mul no sat flag")]
-#[test_case(FRAC_TYPE, fp(46340.0, FRAC),   fp(46340.0, FRAC) => BvmFlags::Saturated(false) ; "mul just under max flag")]
-#[test_case(FRAC_TYPE, fp(65536.0, FRAC),   fp(65536.0, FRAC) => BvmFlags::Saturated(true)  ; "mul sat pos flag")]
-#[test_case(FRAC_TYPE, fp(-65536.0, FRAC),  fp(65536.0, FRAC) => BvmFlags::Saturated(true)  ; "mul sat neg flag")]
-#[test_case(FRAC_TYPE, fp(-2147483648.0, FRAC), fp(-1.0, FRAC) => BvmFlags::Saturated(true) ; "mul sat min times neg one flag")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(4.5, 8),       float_to_fixed(-4.5, 8)   => BvmFlags::Saturated(false) ; "mul no sat flag")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(46340.0, 8),   float_to_fixed(46340.0, 8) => BvmFlags::Saturated(false) ; "mul just under max flag")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(65536.0, 8),   float_to_fixed(65536.0, 8) => BvmFlags::Saturated(true)  ; "mul sat pos flag")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-65536.0, 8),  float_to_fixed(65536.0, 8) => BvmFlags::Saturated(true)  ; "mul sat neg flag")]
+#[test_case(TypeLabel::Q31_8, float_to_fixed(-2147483648.0, 8), float_to_fixed(-1.0, 8) => BvmFlags::Saturated(true) ; "mul sat min times neg one flag")]
 fn test_mul_8_flags(l: TypeLabel, a: u64, b: u64) -> BvmFlags
 {
     mul(&w(l, a), &w(l, b)).unwrap().1
 }
 
 #[test_case(UINT, 2, 2, 1 => (w(UINT, 5), BvmFlags::Saturated(false)); "basic mac test")]
-#[test_case(UINT, u40::MAX.value(), 2, 1 => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "saturate on mul test for mac")]
-#[test_case(UINT, 2, u40::MAX.value(), 1 => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "saturate on mul test for mac 2")]
-#[test_case(UINT, 2, 2, u40::MAX.value() => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "saturate on add test for mac")]
-#[test_case(Q23_16, fp(-2.5f64, 16), fp(2.5f64, 16), fp(2.5f64, 16)  => (w(Q23_16, fp(-3.75, 16)), Saturated(false)) ; "fp mac test")]
-#[test_case(Q23_16, fp(-2.5f64, 16), fp(-2.5f64, 16), fp(2.5f64, 16)  => (w(Q23_16, fp(8.75, 16)), Saturated(false)) ; "fp mac test")]
+#[test_case(UINT, u40::MAX.value(), 2, 1 => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "mac saturates on mul max times two")]
+#[test_case(UINT, 2, u40::MAX.value(), 1 => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "mac saturates on mul two times max")]
+#[test_case(UINT, 2, 2, u40::MAX.value() => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "mac saturates on add")]
+#[test_case(Q23_16, float_to_fixed(-2.5f64, 16), float_to_fixed(2.5f64, 16), float_to_fixed(2.5f64, 16)  => (w(Q23_16, float_to_fixed(-3.75, 16)), Saturated(false)) ; "fp mac neg times pos plus pos")]
+#[test_case(Q23_16, float_to_fixed(-2.5f64, 16), float_to_fixed(-2.5f64, 16), float_to_fixed(2.5f64, 16)  => (w(Q23_16, float_to_fixed(8.75, 16)), Saturated(false)) ; "fp mac neg times neg plus pos")]
 fn test_mac(l: TypeLabel, a: u64, b: u64, c: u64) -> AluResult
 {
     let a = &w(l, a);
@@ -443,3 +431,9 @@ fn signed_div_flag_test(t: TypeLabel, a: i64, b: i64) -> BvmFlags
     let w2 = Word { tag: t, data: u40::masked_new(b) };
     alu::div(&w1, &w2).expect("Division error encountered in test").1
 }
+
+//#[test]
+//fn fixed_div_test()
+//{
+//    fn fixed_div(a: &u40, b: &u40, frac: u32) -> u40 {}
+//}

@@ -32,3 +32,4 @@ trace*.txt
 profile.json*
 toolchain/a.txt
 toolchain/test-files/pi3.basm
+toolchain/test-files/coverage10k.basm

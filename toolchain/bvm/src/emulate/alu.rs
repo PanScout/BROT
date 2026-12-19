@@ -12,6 +12,7 @@ use isa::types::TypeLabel;
 use isa::types::Word;
 
 use anyhow::{Result, bail, ensure};
+use isa::utils::extract_bits;
 
 use crate::BvmFlags;
 use crate::BvmFlags::Null;
@@ -811,6 +812,11 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
 pub fn div(a: &Word, b: &Word) -> Result<AluResult>
 {
     ensure_same_tag(a, b)?;
+    fn fixed_div(a: &u40, b: &u40, frac: u32) -> u40
+    {
+        todo!()
+    }
+
     use isa::TypeLabel::*;
     match a.tag
     {
@@ -847,35 +853,48 @@ pub fn div(a: &Word, b: &Word) -> Result<AluResult>
             ensure!(b_val != i40::new(0), "Division by zero!");
             let (y_val, y_wrap) = (a_val.saturating_div(b_val), a_val.wrapping_div(b_val));
             let mod_flag = y_val != y_wrap;
-            Ok((Word { tag: a.tag, data: u40::masked_new(y_val) }, BvmFlags::ModularWrap(mod_flag)))
+            Ok((Word { tag: a.tag, data: u40::masked_new(y_wrap) }, BvmFlags::ModularWrap(mod_flag)))
         }
-        UPACKED => Ok((a.apply_to_lane_unsigned(b, u8::saturating_div), BvmFlags::Null())),
-        SPACKED => Ok((a.apply_to_lane_signed(b, i8::saturating_div), BvmFlags::Null())),
+        UPACKED =>
+        {
+            for u in b.as_upacked_array()
+            {
+                ensure!(u != 0);
+            }
+            Ok((a.apply_to_lane_unsigned(b, u8::saturating_div), BvmFlags::Null()))
+        }
+        SPACKED =>
+        {
+            for u in b.as_spacked_array()
+            {
+                ensure!(u != 0);
+            }
+            Ok((a.apply_to_lane_signed(b, i8::saturating_div), BvmFlags::Null()))
+        }
         Q31_8 =>
         {
             let frac = 8;
-
-            todo!();
+            unimplemented!("too hard");
         }
         Q23_16 =>
         {
             let frac = 16;
-            todo!();
+            unimplemented!("too hard");
         }
         Q19_20 =>
         {
             let frac = 20;
-            todo!()
+            unimplemented!("too hard");
         }
         Q15_24 =>
         {
             let frac = 24;
-            todo!()
+            unimplemented!("too hard");
         }
         Q7_32 =>
         {
             let frac = 32;
-            todo!()
+            unimplemented!("too hard");
         }
         FREE | VIEWB | BOOL | VIEWBW | VIEWL | INSTRUCTION | INERT =>
         {
