@@ -42,6 +42,13 @@ impl Word
         ((self.tag as u64) << 40) | (self.data.value())
     }
 
+    pub fn get_data_as_i64(&self) -> i64
+    {
+        let data: u64 = self.data.value();
+        let data_sext: i64 = ((data << 24) as i64) >> 24;
+        data_sext
+    }
+
     pub fn get_data(self) -> u40
     {
         self.data
@@ -368,8 +375,9 @@ impl Word
         y
     }
 
-    fn get_upacked_array(&self) -> [u8; 5]
+    pub fn as_upacked_array(&self) -> [u8; 5]
     {
+        assert!(self.tag == TypeLabel::UPACKED);
         let mut ret: [u8; 5] = [0; 5];
         for i in 0..PACKED_LANES
         {
@@ -378,8 +386,9 @@ impl Word
         ret
     }
 
-    fn get_spacked_array(&self) -> [i8; 5]
+    pub fn as_spacked_array(&self) -> [i8; 5]
     {
+        assert!(self.tag == TypeLabel::SPACKED);
         let mut ret: [i8; 5] = [0; 5];
         for i in 0..PACKED_LANES
         {

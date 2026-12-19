@@ -1,23 +1,45 @@
 use arbitrary_int::{i40, traits::Integer, u40};
 
-use isa::types::TypeLabel::{Q23_16, SINT, UINT};
-use isa::types::token_def::*;
-use isa::types::{ImmTypeLabel, TypeLabel};
+use isa::types::TypeLabel::*;
 use test_case::test_case;
 
+use super::*;
 use crate::BvmFlags::Saturated;
 use crate::{alu::shl, emulate::alu::*};
 
-const MASK: u64 = (1 << 40) - 1;
-const I40_MAX: i64 = (1 << 39) - 1;
-const I40_MIN: i64 = -(1 << 39);
-use super::*;
+const SIGNED_MAX: i64 = *SIGNED_FULL_RANGE.end();
+const SIGNED_MIN: i64 = *SIGNED_FULL_RANGE.start();
 
+const UNSIGNED_MAX: u64 = *UNSIGNED_FULL_RANGE.start();
+const UNSIGNED_MIN: u64 = *UNSIGNED_FULL_RANGE.end();
+
+//Makes a word concisely
 fn w(tag: TypeLabel, raw: u64) -> Word
 {
     Word { tag, data: u40::masked_new(raw) }
 }
 
+fn to_upacked(a: [u8; 5]) -> Word
+{
+    let mut ret = Word { tag: UPACKED, ..Default::default() };
+    for i in 0..PACKED_LANES
+    {
+        ret.set_upacked(a[i as usize], i);
+    }
+    ret
+}
+
+fn to_spacked(a: [i8; 5]) -> Word
+{
+    let mut ret = Word { tag: SPACKED, ..Default::default() };
+    for i in 0..PACKED_LANES
+    {
+        ret.set_spacked(a[i as usize], i);
+    }
+    ret
+}
+
+//Maps a floating point literal to a fixed point.
 fn fp(x: f64, frac: i32) -> u64
 {
     let ret = u40::masked_new((f64::abs(x) * 2.0_f64.powi(frac)).round() as u64);
@@ -30,9 +52,9 @@ fn fp(x: f64, frac: i32) -> u64
 }
 
 #[test_case(TypeLabel::UINT, 2, 3 => 5 ; "uint basic")]
-#[test_case(TypeLabel::UINT, MASK, 1 => MASK ; "uint saturates")]
-#[test_case(TypeLabel::UMOD, MASK, 1 => 0 ; "umod wraps to zero")]
-#[test_case(TypeLabel::UMOD, MASK, 2 => 1 ; "umod wraps to one")]
+#[test_case(TypeLabel::UINT, MASK_40, 1 => MASK_40 ; "uint saturates")]
+#[test_case(TypeLabel::UMOD, MASK_40, 1 => 0 ; "umod wraps to zero")]
+#[test_case(TypeLabel::UMOD, MASK_40, 2 => 1 ; "umod wraps to one")]
 #[test_case(TypeLabel::UPACKED, 0x01_02_03_04_05, 0x01_01_01_01_01 => 0x02_03_04_05_06 ; "upacked basic lanes")]
 #[test_case(TypeLabel::UPACKED, 0xFF_10_FF_00_80, 0x01_10_01_00_80 => 0xFF_20_FF_00_FF ; "upacked saturates per lane")]
 #[test_case(TypeLabel::UPACKED, 0xFF, 0x01 => 0xFF ; "upacked no carry between lanes")]
@@ -46,14 +68,14 @@ fn add_raw(tag: TypeLabel, a: u64, b: u64) -> u64
 
 #[test_case(TypeLabel::SINT, 5, -3 => 2 ; "sint positive result")]
 #[test_case(TypeLabel::SINT, -5, 3 => -2 ; "sint negative result")]
-#[test_case(TypeLabel::SINT, I40_MAX, 1 => I40_MAX ; "sint saturates high")]
-#[test_case(TypeLabel::SINT, I40_MIN, -1 => I40_MIN ; "sint saturates low")]
+#[test_case(TypeLabel::SINT, SIGNED_MAX, 1 => SIGNED_MAX ; "sint saturates high")]
+#[test_case(TypeLabel::SINT, SIGNED_MIN, -1 => SIGNED_MIN ; "sint saturates low")]
 #[test_case(TypeLabel::Q31_8, -7, 2 => -5 ; "q31_8 negative")]
 #[test_case(TypeLabel::Q15_24, -7, 2 => -5 ; "q15_24 negative")]
 #[test_case(TypeLabel::Q19_20, -7, 2 => -5 ; "q19_20 negative")]
 #[test_case(TypeLabel::Q23_16, -7, 2 => -5 ; "q23_16 negative")]
-#[test_case(TypeLabel::Q7_32, I40_MAX, 1 => I40_MAX ; "q7_32 saturates")]
-#[test_case(TypeLabel::SMOD, I40_MAX, 1 => I40_MIN ; "smod wraps high to low")]
+#[test_case(TypeLabel::Q7_32, SIGNED_MAX, 1 => SIGNED_MAX ; "q7_32 saturates")]
+#[test_case(TypeLabel::SMOD, SIGNED_MAX, 1 => SIGNED_MIN ; "smod wraps high to low")]
 #[test_case(TypeLabel::SMOD, -4, -6 => -10 ; "smod negative inputs")]
 #[test_case(TypeLabel::SMOD, -4, 6 => 2 ; "smod mixed inputs")]
 #[test_case(TypeLabel::SMOD, 4, -6 => -2 ; "smod mixed inputs")]
@@ -63,23 +85,23 @@ fn add_signed(tag: TypeLabel, a: i64, b: i64) -> i64
 }
 
 #[test_case(TypeLabel::UINT, 2, 3 => BvmFlags::Saturated(false) ; "uint add no sat flag")]
-#[test_case(TypeLabel::UINT, MASK, 1 => BvmFlags::Saturated(true) ; "uint add sat flag")]
+#[test_case(TypeLabel::UINT, MASK_40, 1 => BvmFlags::Saturated(true) ; "uint add sat flag")]
 #[test_case(TypeLabel::UMOD, 2, 3 => BvmFlags::ModularWrap(false) ; "umod add no wrap flag")]
-#[test_case(TypeLabel::UMOD, MASK, 1 => BvmFlags::ModularWrap(true) ; "umod add wrap flag")]
+#[test_case(TypeLabel::UMOD, MASK_40, 1 => BvmFlags::ModularWrap(true) ; "umod add wrap flag")]
 #[test_case(TypeLabel::UPACKED, 0xFF, 0x01 => BvmFlags::Null() ; "upacked add null flag")]
 #[test_case(TypeLabel::SPACKED, 0x7F, 0x01 => BvmFlags::Null() ; "spacked add null flag")]
 #[test_case(TypeLabel::SINT, 5, 3 => BvmFlags::Saturated(false) ; "sint add no sat flag")]
-#[test_case(TypeLabel::SINT, I40_MAX as u64, 1 => BvmFlags::Saturated(true) ; "sint add sat high flag")]
-#[test_case(TypeLabel::SINT, I40_MIN as u64, -1i64 as u64 => BvmFlags::Saturated(true) ; "sint add sat low flag")]
+#[test_case(TypeLabel::SINT, SIGNED_MAX as u64, 1 => BvmFlags::Saturated(true) ; "sint add sat high flag")]
+#[test_case(TypeLabel::SINT, SIGNED_MIN as u64, -1i64 as u64 => BvmFlags::Saturated(true) ; "sint add sat low flag")]
 #[test_case(TypeLabel::SMOD, -4i64 as u64, 6 => BvmFlags::ModularWrap(false) ; "smod add no wrap flag")]
-#[test_case(TypeLabel::SMOD, I40_MAX as u64, 1 => BvmFlags::ModularWrap(true) ; "smod add wrap flag")]
+#[test_case(TypeLabel::SMOD, SIGNED_MAX as u64, 1 => BvmFlags::ModularWrap(true) ; "smod add wrap flag")]
 fn add_flags(tag: TypeLabel, a: u64, b: u64) -> BvmFlags
 {
     add(&w(tag, a), &w(tag, b)).unwrap().1
 }
 
 #[test_case(TypeLabel::UMOD, 5, 4 => 1;"basic sub test")]
-#[test_case(TypeLabel::UMOD, 0, 1 => MASK;"mod wrapping")]
+#[test_case(TypeLabel::UMOD, 0, 1 => MASK_40;"mod wrapping")]
 #[test_case(TypeLabel::UINT, 0, 1 => 0;"uint saturating")]
 #[test_case(TypeLabel::UINT, 5, 1 => 4;"uint basic")]
 #[test_case(TypeLabel::SPACKED, 0x80_80_80_80_80, 0x01_01_01_01_01 => 0x80_80_80_80_80 ; "signed sub saturates at min")]
@@ -159,7 +181,7 @@ fn test_shl_packed(l: TypeLabel, a: u64, b: u64) -> u64
 #[test_case(TypeLabel::UINT, 1 << 38, 38 => 1; "shr test no smear 2")]
 #[test_case(TypeLabel::UINT, 1, 45 => 0; "shr overflow")]
 #[test_case(TypeLabel::SINT, 1, 400  => 0; "shr overflow signed")]
-#[test_case(TypeLabel::SINT, -1i64 as u64, 45 => MASK; "shr signed overflow negative smears")]
+#[test_case(TypeLabel::SINT, -1i64 as u64, 45 => MASK_40; "shr signed overflow negative smears")]
 #[test_case(TypeLabel::SPACKED, 0x80_01, 9 => 0xFF_00; "shr spacked overflow smears per lane")]
 fn test_shr(l: TypeLabel, a: u64, b: u64) -> u64
 {
@@ -290,16 +312,16 @@ fn test_set_spacked_err(l: TypeLabel, a: u64, b: u64, c: i16)
 }
 // ---------- mulh ----------
 #[test_case(TypeLabel::UINT, 2, 3 => 0 ; "uint mulh small product")]
-#[test_case(TypeLabel::UINT, 0, MASK => 0 ; "uint mulh zero")]
-#[test_case(TypeLabel::UINT, MASK, 1 => 0 ; "uint mulh max by one")]
-#[test_case(TypeLabel::UINT, MASK, 2 => 1 ; "uint mulh max by two")]
+#[test_case(TypeLabel::UINT, 0, MASK_40=> 0 ; "uint mulh zero")]
+#[test_case(TypeLabel::UINT, MASK_40, 1 => 0 ; "uint mulh max by one")]
+#[test_case(TypeLabel::UINT, MASK_40, 2 => 1 ; "uint mulh max by two")]
 #[test_case(TypeLabel::UINT, 1 << 39, 2 => 1 ; "uint mulh uses both operands")]
 #[test_case(TypeLabel::UINT, 2, 1 << 39 => 1 ; "uint mulh uses both operands swapped")]
 #[test_case(TypeLabel::UINT, 3, 1 << 39 => 1 ; "uint mulh one and a half truncates")]
 #[test_case(TypeLabel::UINT, 1 << 20, 1 << 20 => 1 ; "uint mulh exactly two to the forty")]
 #[test_case(TypeLabel::UINT, 1 << 39, 1 << 39 => 1 << 38 ; "uint mulh top bits squared")]
-#[test_case(TypeLabel::UINT, MASK, 1 << 39 => MASK >> 1 ; "uint mulh max by top bit")]
-#[test_case(TypeLabel::UINT, MASK, MASK => MASK - 1 ; "uint mulh max squared")]
+#[test_case(TypeLabel::UINT, MASK_40, 1 << 39 => MASK_40>> 1 ; "uint mulh max by top bit")]
+#[test_case(TypeLabel::UINT, MASK_40, MASK_40=> MASK_40- 1 ; "uint mulh max squared")]
 #[test_case(TypeLabel::UMOD, 1 << 39, 4 => 2 ; "umod mulh basic")]
 fn mulh_raw(tag: TypeLabel, a: u64, b: u64) -> u64
 {
@@ -313,14 +335,14 @@ fn mulh_raw(tag: TypeLabel, a: u64, b: u64) -> u64
 #[test_case(TypeLabel::SINT, -1, -1 => 0 ; "sint mulh neg one squared")]
 #[test_case(TypeLabel::SINT, 1 << 38, 4 => 1 ; "sint mulh uses both operands")]
 #[test_case(TypeLabel::SINT, -(1 << 38), 4 => -1 ; "sint mulh neg uses both operands")]
-#[test_case(TypeLabel::SINT, I40_MAX, 2 => 0 ; "sint mulh max by two")]
-#[test_case(TypeLabel::SINT, I40_MAX, 4 => 1 ; "sint mulh max by four")]
-#[test_case(TypeLabel::SINT, I40_MIN, 1 => -1 ; "sint mulh min by one")]
-#[test_case(TypeLabel::SINT, I40_MIN, -1 => 0 ; "sint mulh min by neg one")]
-#[test_case(TypeLabel::SINT, I40_MIN, 2 => -1 ; "sint mulh min by two")]
-#[test_case(TypeLabel::SINT, I40_MAX, I40_MAX => (1 << 38) - 1 ; "sint mulh max squared")]
-#[test_case(TypeLabel::SINT, I40_MIN, I40_MIN => 1 << 38 ; "sint mulh min squared")]
-#[test_case(TypeLabel::SINT, I40_MIN, I40_MAX => -(1 << 38) ; "sint mulh min by max")]
+#[test_case(TypeLabel::SINT, SIGNED_MAX, 2 => 0 ; "sint mulh max by two")]
+#[test_case(TypeLabel::SINT, SIGNED_MAX, 4 => 1 ; "sint mulh max by four")]
+#[test_case(TypeLabel::SINT, SIGNED_MIN, 1 => -1 ; "sint mulh min by one")]
+#[test_case(TypeLabel::SINT, SIGNED_MIN, -1 => 0 ; "sint mulh min by neg one")]
+#[test_case(TypeLabel::SINT, SIGNED_MIN, 2 => -1 ; "sint mulh min by two")]
+#[test_case(TypeLabel::SINT, SIGNED_MAX, SIGNED_MAX => (1 << 38) - 1 ; "sint mulh max squared")]
+#[test_case(TypeLabel::SINT, SIGNED_MIN, SIGNED_MIN => 1 << 38 ; "sint mulh min squared")]
+#[test_case(TypeLabel::SINT, SIGNED_MIN, SIGNED_MAX => -(1 << 38) ; "sint mulh min by max")]
 #[test_case(TypeLabel::SMOD, -(1 << 38), 4 => -1 ; "smod mulh basic")]
 fn mulh_signed(tag: TypeLabel, a: i64, b: i64) -> i64
 {
@@ -340,7 +362,7 @@ fn mulh_packed(tag: TypeLabel, a: u64, b: u64) -> u64
 }
 
 #[test_case(TypeLabel::UINT, 1 << 39, 2 => BvmFlags::Null() ; "uint mulh null flag")]
-#[test_case(TypeLabel::SINT, I40_MIN as u64, I40_MIN as u64 => BvmFlags::Null() ; "sint mulh null flag")]
+#[test_case(TypeLabel::SINT, SIGNED_MIN as u64, SIGNED_MIN as u64 => BvmFlags::Null() ; "sint mulh null flag")]
 #[test_case(TypeLabel::UPACKED, 0xFF, 0xFF => BvmFlags::Null() ; "upacked mulh null flag")]
 fn mulh_flags(tag: TypeLabel, a: u64, b: u64) -> BvmFlags
 {
@@ -373,4 +395,51 @@ fn mulh_bad_type_err(tag: TypeLabel)
 fn mulh_mismatched_tags_err()
 {
     assert!(mulh(&w(UINT, 6), &w(SINT, 3)).is_err())
+}
+
+#[test_case(UINT, 10, 2 => 5; "basic uint division")]
+#[test_case(UINT, 9, 2 => 4; "basic uint truncation")]
+#[test_case(UINT, 9, 2 => 4; "basic uint truncation")]
+#[test_case(UINT, MASK_40, 1 => MASK_40; "max uint identity")]
+#[test_case(UINT, 0, 1 => 0; "0 in numerator")]
+#[test_case(UINT, 0, MASK_40 => 0; "0 in numerator")]
+#[test_case(UINT, 5, 10 => 0; "uint truncates to zero")]
+#[test_case(UMOD, 10, 2 => 5; "basic umod division")]
+#[test_case(UMOD, 9, 2 => 4; "basic umod truncation")]
+#[test_case(UMOD, 9, 2 => 4; "basic umod truncation")]
+#[test_case(UMOD, MASK_40, 1 => MASK_40; "max umod identity")]
+#[test_case(UMOD, 0, 1 => 0; "0 in numerator umod")]
+#[test_case(UMOD, 0, MASK_40 => 0; "0 in numerator umod")]
+#[test_case(UMOD, 5, 10 => 0; "umod truncates to zero")]
+#[test_case(UPACKED, to_upacked([5,4,3,2,1]).data.value(), to_upacked([10,10,10,10,10]).data.value() => 0; "packed truncates to zero")]
+fn unsigned_div_test(t: TypeLabel, a: u64, b: u64) -> u64
+{
+    let w1 = Word { tag: t, data: u40::new(a) };
+    let w2 = Word { tag: t, data: u40::new(b) };
+    alu::div(&w1, &w2).expect("Division error encountered in test").0.data.value()
+}
+
+#[test_case(SINT, 10, 2 => 5; "basic sint division")]
+#[test_case(SINT, 10, -2 => -5; "basic sint division 2")]
+#[test_case(SINT, -2, 10 => 0; "basic sint division 2")]
+#[test_case(SINT, -2, -2 => 1; "basic sint division 3")]
+#[test_case(SINT, 0, -2 => 0; "basic sint division 3")]
+#[test_case(SINT, SIGNED_MIN, -1 => SIGNED_MAX; "sint saturation")]
+#[test_case(SINT, SIGNED_MAX, -1 => -SIGNED_MAX; "sint saturation")]
+#[test_case(SPACKED, to_spacked([5,4,3,2,1]).data.value().try_into().unwrap(), to_spacked([10,10,10,10,10]).data.value().try_into().unwrap() => 0; "spacked truncates to zero")]
+fn signed_div_test(t: TypeLabel, a: i64, b: i64) -> i64
+{
+    let w1 = Word { tag: t, data: u40::masked_new(a) };
+    let w2 = Word { tag: t, data: u40::masked_new(b) };
+    alu::div(&w1, &w2).expect("Division error encountered in test").0.get_data_as_i64()
+}
+
+#[test_case(SINT, SIGNED_MIN, -1 => BvmFlags::Saturated(true); "sint saturation")]
+#[test_case(SMOD, SIGNED_MIN, -1 => BvmFlags::ModularWrap(true); "sint saturation")]
+#[test_case(SINT, SIGNED_MAX, -1 => BvmFlags::Saturated(false); "sint saturation")]
+fn signed_div_flag_test(t: TypeLabel, a: i64, b: i64) -> BvmFlags
+{
+    let w1 = Word { tag: t, data: u40::masked_new(a) };
+    let w2 = Word { tag: t, data: u40::masked_new(b) };
+    alu::div(&w1, &w2).expect("Division error encountered in test").1
 }

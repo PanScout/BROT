@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod emulator_tests;
+mod alu_tests;
 
 use arbitrary_int::{u5, u40};
 

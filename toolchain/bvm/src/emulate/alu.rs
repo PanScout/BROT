@@ -831,17 +831,53 @@ pub fn div(a: &Word, b: &Word) -> Result<AluResult>
             let y = Word { tag: a.tag, data: y_val };
             Ok((y, BvmFlags::ModularWrap(mod_flag)))
         }
-        SINT => todo!(),
-        SMOD => todo!(),
-        UPACKED => todo!(),
-        SPACKED => todo!(),
-        BOOL => todo!(),
-        Q31_8 => todo!(),
-        Q23_16 => todo!(),
-        Q19_20 => todo!(),
-        Q15_24 => todo!(),
-        Q7_32 => todo!(),
-        FREE | VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT =>
+        SINT =>
+        {
+            let a_val = a.get_i40();
+            let b_val = b.get_i40();
+            ensure!(b_val != i40::new(0), "Division by zero!");
+            let (y_val, y_wrap) = (a_val.saturating_div(b_val), a_val.wrapping_div(b_val));
+            let sat_flag = y_val != y_wrap;
+            Ok((Word { tag: a.tag, data: u40::masked_new(y_val) }, BvmFlags::Saturated(sat_flag)))
+        }
+        SMOD =>
+        {
+            let a_val = a.get_i40();
+            let b_val = b.get_i40();
+            ensure!(b_val != i40::new(0), "Division by zero!");
+            let (y_val, y_wrap) = (a_val.saturating_div(b_val), a_val.wrapping_div(b_val));
+            let mod_flag = y_val != y_wrap;
+            Ok((Word { tag: a.tag, data: u40::masked_new(y_val) }, BvmFlags::ModularWrap(mod_flag)))
+        }
+        UPACKED => Ok((a.apply_to_lane_unsigned(b, u8::saturating_div), BvmFlags::Null())),
+        SPACKED => Ok((a.apply_to_lane_signed(b, i8::saturating_div), BvmFlags::Null())),
+        Q31_8 =>
+        {
+            let frac = 8;
+
+            todo!();
+        }
+        Q23_16 =>
+        {
+            let frac = 16;
+            todo!();
+        }
+        Q19_20 =>
+        {
+            let frac = 20;
+            todo!()
+        }
+        Q15_24 =>
+        {
+            let frac = 24;
+            todo!()
+        }
+        Q7_32 =>
+        {
+            let frac = 32;
+            todo!()
+        }
+        FREE | VIEWB | BOOL | VIEWBW | VIEWL | INSTRUCTION | INERT =>
         {
             bail!("{} is not an arithmetic type. Can't perform division", a.tag)
         }

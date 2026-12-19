@@ -171,34 +171,32 @@ impl BvmState
             }
         }
 
-        fn format_value(tag: TypeLabel, raw: u64) -> String
+        fn format_value(w: &Word) -> String
         {
-            const PACKED_LANES: u64 = 4;
             let width = DATA_FIELD.width();
             let shift = 64 - width;
             let sext = |r: u64| ((r << shift) as i64) >> shift;
             use isa::TypeLabel::*;
-            match tag
+            match w.tag
             {
                 TypeLabel::UPACKED =>
                 {
-                    let v: Vec<String> = (0..=PACKED_LANES).map(|i| ((raw >> (8 * i)) as u8).to_string()).collect();
-                    format!("[{}]", v.join(","))
+                    let v_string: Vec<String> = w.as_upacked_array().iter().map(|i| i.to_string()).collect();
+                    format!("[{}]", v_string.join(","))
                 }
                 TypeLabel::SPACKED =>
                 {
-                    let v: Vec<String> =
-                        (0..=PACKED_LANES).map(|i| ((raw >> (8 * i)) as u8 as i8).to_string()).collect();
-                    format!("[{}]", v.join(","))
+                    let v_string: Vec<String> = w.as_spacked_array().iter().map(|i| i.to_string()).collect();
+                    format!("[{}]", v_string.join(","))
                 }
                 t if FIXED_TYPES.contains(&t) =>
                 {
                     let n = frac_bits(t).expect("FIXED_TYPES and frac_bits out of sync");
-                    (sext(raw) as f64 / (1u64 << n) as f64).to_string()
+                    (sext(w.data.value()) as f64 / (1u64 << n) as f64).to_string()
                 }
-                t if SIGNED_ARIMETHIC_TYPES.contains(&t) => sext(raw).to_string(),
+                t if SIGNED_ARIMETHIC_TYPES.contains(&t) => sext(w.to_u64()).to_string(),
                 FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW
-                | VIEWL | INSTRUCTION | INERT => raw.to_string(),
+                | VIEWL | INSTRUCTION | INERT => w.data.value().to_string(),
             }
         }
         writeln!(trace_string, "\n\n")?;
@@ -219,7 +217,7 @@ impl BvmState
                 i,
                 <&str>::from(w.tag),
                 raw,
-                format_value(w.tag, raw)
+                format_value(&w)
             )?;
         }
         writeln!(trace_string, "{BORDER}\n")?;
