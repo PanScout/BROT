@@ -1,3 +1,4 @@
+use std::ops::Div;
 use std::ops::Mul;
 use std::ops::Shl;
 use std::ops::Shr;
@@ -5,6 +6,7 @@ use std::ops::Shr;
 use anyhow::Ok;
 use arbitrary_int::prelude::*;
 use arbitrary_int::{i40, u40};
+use isa::TypeLabel::BOOL;
 use isa::constants::*;
 
 use isa::types::TypeGroup;
@@ -67,7 +69,7 @@ pub fn add(a: &Word, b: &Word) -> Result<AluResult>
 
             Ok((y_word, BvmFlags::ModularWrap(sat_flag)))
         }
-        FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
+        FREE | BOOL | TAG | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
         {
             bail!("{} is not valid for arithmetic", a.tag)
         }
@@ -112,7 +114,7 @@ pub fn sub(a: &Word, b: &Word) -> Result<AluResult>
             let y_val = u40::masked_new(a_val.wrapping_sub(b_val));
             Ok((Word { tag: a.tag, data: y_val }, BvmFlags::ModularWrap(wrap)))
         }
-        FREE | BOOL | INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT =>
+        FREE | BOOL | TAG | INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT =>
         {
             bail!("{} is not valid for arithmetic", a.tag);
         }
@@ -309,6 +311,7 @@ pub fn mul(a: &Word, b: &Word) -> Result<(Word, BvmFlags)>
     use isa::types::labels::TypeLabel::*;
 
     ensure_same_tag(a, b)?;
+    let tag = a.tag;
 
     fn fixed_mul(a: &Word, b: &Word, frac: u32) -> Result<(Word, BvmFlags)>
     {
@@ -325,12 +328,7 @@ pub fn mul(a: &Word, b: &Word) -> Result<(Word, BvmFlags)>
 
         let y_clamped = y_before_clamp.clamp(i80::new(i40::MIN.into()), i80::new(i40::MAX.into()));
 
-        if y_before_clamp != y_clamped
-        {
-            return Ok((Word { tag: a.tag, data: u40::masked_new(y_clamped) }, BvmFlags::Saturated(true)));
-        }
-
-        Ok((Word { tag: a.tag, data: u40::masked_new(y_clamped) }, BvmFlags::Saturated(false)))
+        Ok((Word { tag: a.tag, data: u40::masked_new(y_clamped) }, BvmFlags::Saturated(y_before_clamp != y_clamped)))
     }
 
     if ARIMETHIC_TYPES.contains(&a.tag)
@@ -341,12 +339,12 @@ pub fn mul(a: &Word, b: &Word) -> Result<(Word, BvmFlags)>
             {
                 let (y, overflow) = a.data.overflowing_mul(b.data);
                 let data = if overflow { u40::MAX } else { y };
-                Ok((Word { tag: a.tag, data }, BvmFlags::Saturated(overflow)))
+                Ok((Word { tag, data }, BvmFlags::Saturated(overflow)))
             }
             UMOD =>
             {
                 let (data, wrap_flag) = a.data.overflowing_mul(b.data);
-                Ok((Word { tag: a.tag, data }, BvmFlags::ModularWrap(wrap_flag)))
+                Ok((Word { tag, data }, BvmFlags::ModularWrap(wrap_flag)))
             }
             SINT =>
             {
@@ -376,17 +374,16 @@ pub fn mul(a: &Word, b: &Word) -> Result<(Word, BvmFlags)>
                 let (y, overflow) = a_signed.overflowing_mul(b_signed);
 
                 let data = u40::masked_new(y.value() as u64);
-                Ok((Word { tag: a.tag, data }, BvmFlags::ModularWrap(overflow)))
+                Ok((Word { tag, data }, BvmFlags::ModularWrap(overflow)))
             }
-            Q31_8 => fixed_mul(a, b, 8),
-            Q23_16 => fixed_mul(a, b, 16),
-            Q19_20 => fixed_mul(a, b, 20),
-            Q15_24 => fixed_mul(a, b, 24),
-            Q7_32 => fixed_mul(a, b, 32),
+            Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 => fixed_mul(a, b, tag.get_fixed_frac()),
             UPACKED => Ok((a.apply_to_lane_unsigned(b, u8::saturating_mul), BvmFlags::Null())),
             SPACKED => Ok((a.apply_to_lane_signed(b, i8::saturating_mul), BvmFlags::Null())),
             BOOL => bail!("Non arimethic type. Cannot perform mul on bool"),
-            INSTRUCTION | VIEWB | VIEWBW | VIEWL | FREE | INERT => panic!("Wrong control flow, system instructions"),
+            INSTRUCTION | TAG | VIEWB | VIEWBW | VIEWL | FREE | INERT =>
+            {
+                panic!("Wrong control flow, system instructions")
+            }
         }
     }
     else
@@ -455,7 +452,7 @@ pub fn mulh(a: &Word, b: &Word) -> Result<AluResult>
         {
             bail!("BOOL is not valid for MULH");
         }
-        INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT | FREE =>
+        INSTRUCTION | VIEWB | TAG | VIEWBW | VIEWL | INERT | FREE =>
         {
             bail!("{} is a system type you cannot do arimethic on it.", a.tag)
         }
@@ -509,7 +506,7 @@ pub fn mac(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
         UPACKED => todo!("Make this into a Frutgier Aero Instruction later"),
         BOOL => bail!("Bool is not a valid type for MAC!"),
         //
-        FREE | INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT =>
+        FREE | INSTRUCTION | VIEWB | TAG | VIEWBW | VIEWL | INERT =>
         {
             bail!("{} is not an arithmetic type. Can't perform MAC", a.tag)
         }
@@ -540,7 +537,7 @@ pub fn not(a: &Word) -> Result<AluResult>
         {
             Ok((Word { tag: a.tag, data: !a.data }, BvmFlags::Null()))
         }
-        FREE | INSTRUCTION | VIEWB | VIEWBW | VIEWL | INERT =>
+        FREE | INSTRUCTION | VIEWB | TAG | VIEWBW | VIEWL | INERT =>
         {
             bail!("{} is not an arithmetic type. Can't perform NOT", a.tag);
         }
@@ -574,7 +571,7 @@ pub fn neg(a: &Word) -> Result<AluResult>
             }
             Ok((y, BvmFlags::Null()))
         }
-        UINT | UMOD | UPACKED | INSTRUCTION | VIEWB | VIEWBW | VIEWL | FREE | INERT =>
+        UINT | UMOD | UPACKED | INSTRUCTION | TAG | VIEWB | VIEWBW | VIEWL | FREE | INERT =>
         {
             bail!("Invalid type for negation: {}", a.tag);
         }
@@ -591,9 +588,28 @@ pub fn slt(a: &Word, b: &Word) -> Result<AluResult>
     {
         UINT | UMOD => a.data < b.data,
         SINT | SMOD | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 => a.get_i40() < b.get_i40(),
-        UPACKED | SPACKED | FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
+        UPACKED | TAG | SPACKED | FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
         {
-            bail!("{} is not valid for comparison", a.tag)
+            bail!("{} is not valid for comparison by slt", a.tag)
+        }
+    };
+
+    Ok((Word { tag: BOOL, data: u40::masked_new(lt as u64) }, BvmFlags::Null()))
+}
+
+pub fn sgt(a: &Word, b: &Word) -> Result<AluResult>
+{
+    use isa::types::labels::TypeLabel::*;
+
+    ensure_same_tag(a, b)?;
+
+    let lt = match a.tag
+    {
+        UINT | UMOD => a.data > b.data,
+        SINT | SMOD | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 => a.get_i40() < b.get_i40(),
+        UPACKED | TAG | SPACKED | FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
+        {
+            bail!("{} is not valid for comparison by sgt", a.tag)
         }
     };
 
@@ -608,7 +624,7 @@ pub fn seq(a: &Word, b: &Word) -> Result<AluResult>
 
     let eq = match a.tag
     {
-        UINT | UMOD | UPACKED | SINT | SMOD | SPACKED | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 | BOOL =>
+        UINT | UMOD | UPACKED | TAG | SINT | SMOD | SPACKED | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 | BOOL =>
         {
             a.data == b.data
         }
@@ -661,7 +677,7 @@ pub fn max(a: &Word, b: &Word) -> Result<AluResult>
 
             Ok((y, BvmFlags::Null()))
         }
-        FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
+        FREE | BOOL | INSTRUCTION | TAG | VIEWB | VIEWL | VIEWBW | INERT =>
         {
             bail!("{} is not valid for arithmetic", a.tag)
         }
@@ -709,7 +725,7 @@ pub fn min(a: &Word, b: &Word) -> Result<AluResult>
             Ok((y, BvmFlags::Null()))
         }
 
-        FREE | BOOL | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
+        FREE | BOOL | INSTRUCTION | TAG | VIEWB | VIEWL | VIEWBW | INERT =>
         {
             bail!("{} is not valid for arithmetic", a.tag)
         }
@@ -762,8 +778,8 @@ pub fn insert_byte(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
             ret.set_spacked(c.get_i40().value() as i8, b.data.value());
             Ok((ret, Null()))
         }
-        FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW | VIEWL
-        | INSTRUCTION | INERT => bail!("{} is not valid for insert bytes.", a.tag),
+        FREE | UINT | SINT | UMOD | SMOD | TAG | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW
+        | VIEWL | INSTRUCTION | INERT => bail!("{} is not valid for insert bytes.", a.tag),
     }
 }
 
@@ -784,7 +800,7 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
 
     ensure!(
         INDEX_RANGE.contains(&b.data.value()),
-        "Index is out of range: {} for extracting into a {}",
+        "Index is out of range: {} FOR EXtracting into a {}",
         b.data.value(),
         UPACKED
     );
@@ -803,8 +819,8 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
             let y_word = Word { tag: SINT, data: y };
             Ok((y_word, Null()))
         }
-        FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW | VIEWL
-        | INSTRUCTION | INERT => bail!("{} is not valid for extract bytes.", a.tag),
+        FREE | UINT | SINT | UMOD | SMOD | TAG | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW
+        | VIEWL | INSTRUCTION | INERT => bail!("{} is not valid for extract bytes.", a.tag),
     }
 }
 /// Performs division a/b. Types must be the same for this. Returns the dividend floored. so 5/2 = 2.
@@ -812,9 +828,29 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
 pub fn div(a: &Word, b: &Word) -> Result<AluResult>
 {
     ensure_same_tag(a, b)?;
-    fn fixed_div(a: &u40, b: &u40, frac: u32) -> u40
+    fn fixed_div(a: &u40, b: &u40, frac: u32) -> (u40, bool)
     {
-        todo!()
+        fn u40_to_i64(a: &u40) -> i64
+        {
+            i40::masked_new(a.value()).value()
+        }
+
+        //Shifting left is to add a guard bit
+        let n_a = i80::masked_new(u40_to_i64(a) as i128).shl(1);
+        let n_b = i80::masked_new(u40_to_i64(b) as i128).shl(1);
+        let n_c = (n_a.shl(frac + 1)) / n_b;
+        //The most subtle bug ever. This was buggy before if you just blindly add the round bit.
+        //The issue is that for negative results with a fractional remainder >0.5 the guard bit is set (such as -5.7)
+        //The shr for negatives only already correctly rounds to -6 so adding the guard bit double rounds
+        // -5.57 -> -6 -> -5 X wrong
+        // -5.57 -> -6 STOP its correct
+        let round_bit = if n_c >= i80::new(0) { n_c & i80::new(1) } else { i80::new(0) };
+
+        let n_c = n_c.shr(1) + round_bit;
+
+        let n_c_clamped = n_c.clamp(i40::MIN.into(), i40::MAX.into());
+        //Now with its shifted right we can clamp at i40s range
+        (u40::masked_new(n_c_clamped), n_c_clamped != n_c)
     }
 
     use isa::TypeLabel::*;
@@ -871,32 +907,13 @@ pub fn div(a: &Word, b: &Word) -> Result<AluResult>
             }
             Ok((a.apply_to_lane_signed(b, i8::saturating_div), BvmFlags::Null()))
         }
-        Q31_8 =>
+        Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 =>
         {
-            let frac = 8;
-            unimplemented!("too hard");
+            ensure!(b.data != ZERO, "Fixed divison by zero!");
+            let (y_data, sat_flag) = fixed_div(&a.data, &b.data, a.tag.get_fixed_frac());
+            Ok((Word { tag: a.tag, data: y_data }, BvmFlags::Saturated(sat_flag)))
         }
-        Q23_16 =>
-        {
-            let frac = 16;
-            unimplemented!("too hard");
-        }
-        Q19_20 =>
-        {
-            let frac = 20;
-            unimplemented!("too hard");
-        }
-        Q15_24 =>
-        {
-            let frac = 24;
-            unimplemented!("too hard");
-        }
-        Q7_32 =>
-        {
-            let frac = 32;
-            unimplemented!("too hard");
-        }
-        FREE | VIEWB | BOOL | VIEWBW | VIEWL | INSTRUCTION | INERT =>
+        FREE | VIEWB | BOOL | VIEWBW | TAG | VIEWL | INSTRUCTION | INERT =>
         {
             bail!("{} is not an arithmetic type. Can't perform division", a.tag)
         }
@@ -922,10 +939,13 @@ pub fn convert(source_word: &Word, b: &Word) -> Result<AluResult>
     let mut converted_word = Word { tag: target_type, ..Default::default() };
     let source_data = source_word.data;
 
-    match (source_group, target_group)
+    //Sign extension bug here or something
+    let result = match (source_group, target_group)
     {
         (Fixed { frac: frac_a }, Fixed { frac: frac_b }) =>
         {
+            // 8 -> 20 := << 12
+            // 20 -> 8 := >> 12
             let shift_amount = (frac_a as i32) - (frac_b as i32);
             if shift_amount < 0
             {
@@ -935,12 +955,13 @@ pub fn convert(source_word: &Word, b: &Word) -> Result<AluResult>
             {
                 converted_word.data = source_word.data >> shift_amount;
             }
-            Ok((converted_word, BvmFlags::Null()))
+            (converted_word, BvmFlags::Null())
         }
         (Fixed { frac }, Integral { signed: _, sat: _ }) =>
         {
-            converted_word.data = source_word.data >> frac;
-            Ok((converted_word, BvmFlags::Null()))
+            let round_bit = (source_word.data >> (frac - 1)) & u40::new(1);
+            converted_word.data = (source_word.data >> frac) + round_bit;
+            (converted_word, BvmFlags::Null())
         }
         (Fixed { frac: _ }, Packed { signed: _ }) =>
         {
@@ -948,20 +969,13 @@ pub fn convert(source_word: &Word, b: &Word) -> Result<AluResult>
         }
         (Fixed { frac: _ }, Bool) =>
         {
-            if source_word.data == ZERO
-            {
-                converted_word.data = ZERO
-            }
-            else
-            {
-                converted_word.data = ONE
-            }
-            Ok((converted_word, BvmFlags::Null()))
+            converted_word.data = source_data.clamp(ZERO, ONE);
+            (converted_word, BvmFlags::Null())
         }
         (Fixed { frac: _ }, Free) | (Fixed { frac: _ }, Inert) =>
         {
             converted_word.data = ZERO;
-            Ok((converted_word, BvmFlags::Null()))
+            (converted_word, BvmFlags::Null())
         }
         (Integral { signed, sat }, Fixed { frac }) => match (signed, sat)
         {
@@ -976,23 +990,51 @@ pub fn convert(source_word: &Word, b: &Word) -> Result<AluResult>
                 let sat = (buff >> 40) > 0;
                 let buff = buff.min(u40::MAX.value() as u128);
                 converted_word.data = u40::masked_new(buff);
-                Ok((converted_word, BvmFlags::Saturated(sat)))
+                (converted_word, BvmFlags::Saturated(sat))
             }
             UMOD =>
             {
                 let buff: u128 = (source_data.value() as u128) << (frac as u128);
                 let wrapped = (buff >> 40) > 0;
                 converted_word.data = u40::masked_new(buff);
-                Ok((converted_word, BvmFlags::ModularWrap(wrapped)))
+                (converted_word, BvmFlags::ModularWrap(wrapped))
             }
         },
         (Integral { signed: _signed_a, sat: _sat_a }, Integral { signed: _signed_b, sat: _sat_b }) => todo!(),
-        (Integral { signed: _signed_a, sat: _ }, Packed { signed: _signed_b }) => todo!(),
-        (Integral { signed: _, sat: _ }, Bool) => todo!(),
-        (Integral { signed: _, sat: _ }, Free) => todo!(),
-        (Integral { signed: _, sat: _ }, Inert) => todo!(),
-        (Packed { signed: _ }, Fixed { frac: _ }) => todo!(),
-        (Packed { signed: _signed_a }, Integral { signed: _signed_b, sat: _ }) => todo!(),
+        (Integral { signed: _signed_a, sat: _ }, Packed { signed: _signed_b }) =>
+        {
+            //Retag
+            converted_word.tag = target_type;
+            converted_word.data = source_data;
+            (converted_word, BvmFlags::Null())
+        }
+        (Integral { signed: _, sat: _ }, Bool) =>
+        {
+            //Clamp
+            converted_word.data = source_data.clamp(ZERO, ONE);
+            (converted_word, BvmFlags::Null())
+        }
+        (Integral { signed: _, sat: _ }, Free) =>
+        {
+            //Zero
+            converted_word.data = ZERO;
+            converted_word.tag = target_type;
+            (converted_word, BvmFlags::Null())
+        }
+        (Integral { signed: _, sat: _ }, Inert) =>
+        {
+            //Zero
+            converted_word.data = ZERO;
+            converted_word.tag = target_type;
+            (converted_word, BvmFlags::Null())
+        }
+        (Packed { signed: _ }, Fixed { frac: _ }) => bail!("Cannot convert packed to fixed!"),
+        (Packed { signed: _packed_is_signed }, Integral { signed: _int_is_signedd, sat: _int_is_sat }) =>
+        {
+            converted_word.data = source_data;
+            converted_word.tag = target_type;
+            (converted_word, BvmFlags::Null())
+        }
         (Packed { signed: _signed_a }, Packed { signed: _signed_b }) => todo!(),
         (Packed { signed: _ }, Bool) => todo!(),
         (Packed { signed: _ }, Free) => todo!(),
@@ -1014,6 +1056,37 @@ pub fn convert(source_word: &Word, b: &Word) -> Result<AluResult>
         (Inert, Packed { signed: _ }) => todo!(),
         (Inert, Bool) => todo!(),
         (Inert, Free) => todo!(),
-        (Inert, Inert) => todo!(),
-    }
+        (Inert, Inert) => (*source_word, BvmFlags::Null()),
+        (Fixed { frac: _ }, Tag)
+        | (Integral { signed: _, sat: _ }, Tag)
+        | (Packed { signed: _ }, Tag)
+        | (Bool, Tag)
+        | (Free, Tag)
+        | (Inert, Tag) => bail!("You cannot convert '{source_type}' to a tag!"),
+        (Tag, Fixed { frac }) => todo!(),
+        (Tag, Integral { signed, sat }) => todo!(),
+        (Tag, Packed { signed }) => todo!(),
+        (Tag, Bool) => todo!(),
+        (Tag, Free) => todo!(),
+        (Tag, Inert) => todo!(),
+        (Tag, Tag) => todo!(),
+    };
+    Ok(result)
+}
+
+pub(crate) fn tageq(a: &Word, b: &Word) -> Result<AluResult>
+{
+    Ok((Word { tag: TypeLabel::BOOL, data: u40::new((a.tag == b.tag) as u64) }, BvmFlags::Null()))
+}
+
+//Format is sel rd, rs1, rs2, rs3
+//rs1 is a bool and rs2/rs3 can be any types. If rs1 is TRUE output is rs2 else rs3
+pub(crate) fn sel(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
+{
+    if a.data.value() != 0 { Ok((*b, BvmFlags::Null())) } else { Ok((*c, BvmFlags::Null())) }
+}
+
+pub(crate) fn tagof(a: &Word) -> Result<AluResult>
+{
+    Ok((Word { tag: TypeLabel::TAG, data: u40::new(a.tag.into()) }, BvmFlags::Null()))
 }

@@ -7,17 +7,15 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::types::{
-    ArgCount::{Four, Two},
     InstructionGroup::ITYPE,
     labels::{
-        ArgCount::Three,
         InstructionGroup::{self, RTYPE},
         *,
     },
 };
 use anyhow::{Context, Ok, Result, ensure};
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Default, Hash)]
 pub struct Word
 {
     pub tag: TypeLabel,
@@ -110,34 +108,35 @@ impl Word
             .with_context(|| format!("C-type instruction has invalid target type of '{}'", target_type))
     }
 
-    fn encode_imm(self) -> Result<Imm>
+    fn get_imm(self) -> Result<Imm>
     {
-        pretty_assertions::assert_eq!(self.get_label()?.group(), InstructionGroup::ITYPE);
-        let arg_count = self.get_label()?.get_arg_count();
-        let imm: Imm = match arg_count
-        {
-            Two =>
+        use InstructionGroup::*;
+        let label = self.get_label().context("Couldn't decode label in get_imm")?;
+        let group = label.group();
+        assert!(
+            matches!(group, ITYPE | BTYPE | JITYPE | VMITYPE | MITYPE),
+            "Trying to get immediate for {label} which does not have an immediate field!"
+        );
+        Ok(
+            if LONG_IMM_INSTRUCTIONS.contains(&label)
             {
-                let bin = self.data;
-                let label_bin = extract_bits(bin, LONG_IMM_TAG_FIELD).value();
-                let imm_type = <ImmTypeLabel>::try_from(label_bin)
-                    .with_context(|| format!("Could not map immediate to a type, got '{:X}'", label_bin))?;
-                let imm_val = u23::new(extract_bits(bin, LONG_IMM_VAL_FIELD).value() as u32);
-                Imm { imm_val: ImmVal::Long(imm_val), datatype: imm_type }
+                let imm_val = ImmVal::Long(u23::masked_new(extract_bits(self.data, LONG_IMM_VAL_FIELD)));
+                let imm_type_bits = extract_bits(self.data, LONG_IMM_TAG_FIELD).value();
+                let imm_type = ImmTypeLabel::try_from_primitive(imm_type_bits).with_context(|| {
+                    format!("Could not map Imm type bits in get_imm call to type label, got '{imm_type_bits:04b}', ")
+                })?;
+                Imm { imm_val, datatype: imm_type }
             }
-            Three =>
+            else
             {
-                let bin = self.data;
-                let imm_type =
-                    <ImmTypeLabel>::try_from(extract_bits(bin, SHORT_IMM_TAG_FIELD).value()).with_context(|| {
-                        format!("Could not map immediate to a type, got '{:X}'", extract_bits(bin, SHORT_IMM_TAG_FIELD))
-                    })?;
-                let imm_val = u18::new(extract_bits(bin, SHORT_IMM_VAL_FIELD).value() as u32);
-                Imm { imm_val: ImmVal::Short(imm_val), datatype: imm_type }
-            }
-            _others => unreachable!("How'd you get here? Inside get_imm function."),
-        };
-        Ok(imm)
+                let imm_val = ImmVal::Short(u18::masked_new(extract_bits(self.data, SHORT_IMM_VAL_FIELD)));
+                let imm_type_bits = extract_bits(self.data, SHORT_IMM_TAG_FIELD).value();
+                let imm_type = ImmTypeLabel::try_from_primitive(imm_type_bits).with_context(|| {
+                    format!("Could not map Imm type bits in get_imm call to type label, got '{imm_type_bits:04b}', ")
+                })?;
+                Imm { imm_val, datatype: imm_type }
+            },
+        )
     }
 
     fn get_label(self) -> Result<InstructionLabel>
@@ -155,81 +154,224 @@ impl Word
         let bits: u40 = self.data;
         let label = InstructionLabel::try_from_primitive(extract_bits(bits, OPCODE_FIELD).value())
             .with_context(|| format!("Couldn't map opcode: {:X} to instruction!", extract_bits(bits, OPCODE_FIELD)))?;
-        let group: InstructionGroup = label.group();
 
         let arg_count = label.get_arg_count();
-        let rd = self.get_rd();
+        let group: InstructionGroup = label.group();
 
-        match (group, arg_count)
+        use crate::ArgCount::*;
+        use crate::InstructionGroup::*;
+
+        Ok(match arg_count
         {
-            (RTYPE, Four) =>
+            Zero => match group
             {
-                let rs1 = self.get_rs1();
-                let rs2 = self.get_rs2();
-                let rs3 = self.get_rs3();
-                Ok(TokenStruct { label, group, operands: Operands::RType4 { rd, rs1, rs2, rs3 } })
-            }
-            (RTYPE, Three) =>
+                STYPE => TokenStruct { label, group, operands: Operands::Stype0 },
+                g @ RTYPE
+                | g @ VMITYPE
+                | g @ VMTYPE
+                | g @ ITYPE
+                | g @ VRTYPE
+                | g @ JITYPE
+                | g @ QRTYPE
+                | g @ MITYPE
+                | g @ MRTYPE
+                | g @ BTYPE
+                | g @ JTYPE
+                | g @ QTYPE =>
+                {
+                    unreachable!("No instruction of group '{g}' has zero arguments!");
+                }
+            },
+            One => match group
             {
-                let rs1 = self.get_rs1();
-                let rs2 = self.get_rs2();
-                Ok(TokenStruct { label, group, operands: Operands::RType3 { rd, rs1, rs2 } })
-            }
-            (RTYPE, Two) =>
+                JITYPE =>
+                {
+                    let imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
+                    TokenStruct { label, group, operands: Operands::JIType1 { imm } }
+                }
+                JTYPE =>
+                {
+                    let rs1: u5 = self.get_rs1();
+                    TokenStruct { label, group: JTYPE, operands: Operands::Jtype1 { rs1 } }
+                }
+                QRTYPE =>
+                {
+                    let rs1: u5 = self.get_rs1();
+                    TokenStruct { label, group, operands: Operands::QRtype1 { rs1 } }
+                }
+                QTYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    TokenStruct { label, group, operands: Operands::RType1 { rd } }
+                }
+                g @ ITYPE
+                | g @ VRTYPE
+                | g @ MITYPE
+                | g @ MRTYPE
+                | g @ STYPE
+                | g @ BTYPE
+                | g @ RTYPE
+                | g @ VMITYPE
+                | g @ VMTYPE =>
+                {
+                    unreachable!("No instruction of group '{g}' has one arguments!");
+                }
+            },
+            Two => match group
             {
-                let rs1 = self.get_rs1();
-                Ok(TokenStruct { label, group, operands: Operands::RType2 { rd, rs1 } })
-            }
-            (ITYPE, Three) =>
+                RTYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let rs1: u5 = self.get_rs1();
+                    TokenStruct { label, group, operands: Operands::RType2 { rd, rs1 } }
+                }
+                ITYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
+                    TokenStruct { label, group, operands: Operands::IType2 { rd, imm } }
+                }
+                JITYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
+                    TokenStruct { label, group, operands: Operands::JItype2 { rd, imm } }
+                }
+                JTYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let rs1: u5 = self.get_rs1();
+                    TokenStruct { label, group, operands: Operands::Jtype2 { rd, rs1 } }
+                }
+                BTYPE =>
+                {
+                    let rs1: u5 = self.get_rs1();
+                    let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
+                    TokenStruct { label, group, operands: Operands::Btype2 { rs1, imm } }
+                }
+                VRTYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let vs1: u5 = self.get_rs1();
+                    TokenStruct { label, group, operands: Operands::VRtype2 { rd, vs1 } }
+                }
+                g @ VMITYPE | g @ VMTYPE | g @ QRTYPE | g @ MITYPE | g @ MRTYPE | g @ STYPE | g @ QTYPE =>
+                {
+                    unreachable!("No instruction of group '{g}' has two arguments!");
+                }
+            },
+            Three => match group
             {
-                let rs1 = self.get_rs1();
-                let imm = self.encode_imm()?;
-                Ok(TokenStruct { label, group, operands: Operands::IType3 { rd, rs1, imm } })
-            }
-            (ITYPE, Two) =>
+                RTYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let rs1: u5 = self.get_rs1();
+                    let rs2: u5 = self.get_rs2();
+                    TokenStruct { label, group, operands: Operands::RType3 { rd, rs1, rs2 } }
+                }
+                ITYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let rs1: u5 = self.get_rs1();
+                    let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
+                    TokenStruct { label, group, operands: Operands::IType3 { rd, rs1, imm } }
+                }
+                VMTYPE =>
+                {
+                    let vd: u5 = self.get_rd();
+                    let vs1: u5 = self.get_rs1();
+                    let vs2: u5 = self.get_rs3();
+                    TokenStruct { label, group, operands: Operands::VMtype3 { vd, vs1, vs2 } }
+                }
+                VMITYPE =>
+                {
+                    let vd: u5 = self.get_rd();
+                    let vs1: u5 = self.get_rs1();
+                    let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
+                    TokenStruct { label, group, operands: Operands::VMItype3 { vd, vs1, imm } }
+                }
+                MITYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let rs1: u5 = self.get_rs1();
+                    let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
+
+                    TokenStruct { label, group, operands: Operands::MIType3 { rd, rs1, imm } }
+                }
+                MRTYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let rs1: u5 = self.get_rs1();
+                    let vs2: u5 = self.get_rs2();
+                    TokenStruct { label, group, operands: Operands::MRType3 { rd, rs1, vs2 } }
+                }
+                g @ JITYPE | g @ VRTYPE | g @ QRTYPE | g @ STYPE | g @ BTYPE | g @ JTYPE | g @ QTYPE =>
+                {
+                    unreachable!("No instruction of group '{g}' has three arguments!");
+                }
+            },
+            Four => match group
             {
-                let imm = self.encode_imm()?;
-                Ok(TokenStruct { label, group, operands: Operands::IType2 { rd, imm } })
-            }
-            _others => todo!("not done yet"),
-        }
+                RTYPE =>
+                {
+                    let rd: u5 = self.get_rd();
+                    let rs1: u5 = self.get_rs1();
+                    let rs2: u5 = self.get_rs2();
+                    let rs3: u5 = self.get_rs3();
+                    TokenStruct { label, group, operands: Operands::RType4 { rd, rs1, rs2, rs3 } }
+                }
+                g @ VMITYPE
+                | g @ VMTYPE
+                | g @ ITYPE
+                | g @ VRTYPE
+                | g @ JITYPE
+                | g @ QRTYPE
+                | g @ MITYPE
+                | g @ MRTYPE
+                | g @ STYPE
+                | g @ BTYPE
+                | g @ JTYPE
+                | g @ QTYPE =>
+                {
+                    unreachable!("No instruction of group '{g}' has four arguments!");
+                }
+            },
+        })
     }
 
     pub fn set_imm(&mut self, imm: Imm)
     {
-        fn sign_extend(v: u64) -> u64
-        {
-            ((((v << 46) as i64) >> 46) as u64) & LONG_IMM_MASK23
-        }
-
         let op_bits = extract_bits(self.data, OPCODE_FIELD).value();
-        let is_load = op_bits == u64::from(InstructionLabel::LI) || op_bits == u64::from(InstructionLabel::LUI);
+        let label = InstructionLabel::try_from(op_bits)
+            .context("While trying to set immediate could not decode opcode into a label")
+            .unwrap();
 
-        let (imm_val, imm_field, tag_start) = match imm.imm_val
+        use InstructionLabel::*;
+        match imm.imm_val
         {
             ImmVal::Short(uint) =>
             {
-                let v = uint.value() as u64;
-                if is_load
-                {
-                    // LI/LUI: short value goes in the long field
-                    let v = if SIGNED_ARIMETHIC_TYPES_IMM.contains(&imm.datatype) { sign_extend(v) } else { v };
-                    (v, LONG_IMM_FIELD, LONG_IMM_TAG_FIELD.low())
-                }
-                else
-                {
-                    (v, SHORT_IMM_FIELD, SHORT_IMM_TAG_FIELD.low())
-                }
+                assert!(!matches!(label, LUI | LI | BF | BT | JASI | JMPI));
+                assert_eq!(extract_bits(self.data, SHORT_IMM_VAL_FIELD), ZERO);
+                self.data = insert_bits(self.data, uint.value() as u64, SHORT_IMM_VAL_FIELD);
+                assert_eq!(extract_bits(self.data, SHORT_IMM_TAG_FIELD), ZERO);
+                self.data = insert_bits(self.data, imm.datatype.into(), SHORT_IMM_TAG_FIELD);
             }
-            ImmVal::Long(uint) => (uint.value() as u64, LONG_IMM_FIELD, LONG_IMM_TAG_FIELD.low()),
-            ImmVal::Full(_) => panic!("Why are you trying to insert a long into a single word?"),
+            ImmVal::Long(uint) =>
+            {
+                assert_eq!(extract_bits(self.data, LONG_IMM_VAL_FIELD), ZERO);
+                self.data = insert_bits(self.data, uint.value() as u64, LONG_IMM_VAL_FIELD);
+                assert_eq!(extract_bits(self.data, LONG_IMM_TAG_FIELD), ZERO);
+                self.data = insert_bits(self.data, imm.datatype.into(), LONG_IMM_TAG_FIELD);
+            }
+            ImmVal::Full(_) =>
+            {
+                panic!(
+                    "Trying to set a FULL immediate for a '{self:?}' which is a '{}' this should have been expanded",
+                    label
+                )
+            }
         };
-        assert_eq!(extract_bits(self.data, imm_field), ZERO);
-        assert_eq!(extract_bits(self.data, imm_field), ZERO);
-
-        let imm_bin = imm_val | (<u64>::from(imm.datatype) << tag_start);
-
-        self.data = insert_bits(self.data, imm_bin, imm_field)
     }
 
     fn set_opcode(&mut self, op: InstructionLabel)
@@ -273,6 +415,15 @@ impl Word
         ret
     }
 
+    pub fn construct_rtype_1(op: InstructionLabel, rd: u5) -> Word
+    {
+        assert_eq!(op.group(), RTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(rd);
+        ret
+    }
+
     pub fn construct_itype_3(op: InstructionLabel, rd: u5, rs1: u5, imm: Imm) -> Word
     {
         assert_eq!(op.group(), ITYPE);
@@ -291,6 +442,128 @@ impl Word
         ret.set_opcode(op);
         ret.set_rd(rd);
         ret.set_imm(imm);
+        ret
+    }
+
+    pub fn construct_stype_0(op: InstructionLabel) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::STYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret
+    }
+    pub fn construct_jitype_1(op: InstructionLabel, imm: Imm) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::JITYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_imm(imm);
+        ret
+    }
+
+    pub fn construct_jtype_1(op: InstructionLabel, rs1: u5) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::JTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rs1(rs1);
+        ret
+    }
+
+    pub fn construct_jitype_2(op: InstructionLabel, rd: u5, imm: Imm) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::JITYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(rd);
+        ret.set_imm(imm);
+        ret
+    }
+    pub fn construct_jtype_2(op: InstructionLabel, rd: u5, rs1: u5) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::JTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(rd);
+        ret.set_rs1(rs1);
+        ret
+    }
+
+    pub fn construct_btype_2(op: InstructionLabel, rs1: u5, imm: Imm) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::BTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rs1(rs1);
+        ret.set_imm(imm);
+        ret
+    }
+
+    pub fn construct_qtype_1(op: InstructionLabel, rd: u5) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::QTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(rd);
+        ret
+    }
+    pub fn construct_qrtype_1(op: InstructionLabel, rs1: u5) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::QRTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rs1(rs1);
+        ret
+    }
+    pub fn construct_vr_type_2(op: InstructionLabel, rd: u5, vs1: u5) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::VRTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(rd);
+        ret.set_rs1(vs1);
+        ret
+    }
+    pub fn construct_vm_type_3(op: InstructionLabel, vd: u5, vs1: u5, vs2: u5) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::VMTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(vd);
+        ret.set_rs1(vs1);
+        ret.set_rs2(vs2);
+        ret
+    }
+
+    pub fn construct_vmi_type_3(op: InstructionLabel, vd: u5, vs1: u5, imm: Imm) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::VMTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(vd);
+        ret.set_rs1(vs1);
+        ret.set_imm(imm);
+        ret
+    }
+    pub fn construct_mi_type_3(op: InstructionLabel, rd: u5, rs1: u5, imm: Imm) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::MITYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(rd);
+        ret.set_rs1(rs1);
+        ret.set_imm(imm);
+        ret
+    }
+
+    pub fn construct_mr_type_3(op: InstructionLabel, rd: u5, rs1: u5, vs2: u5) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::MRTYPE);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_rd(rd);
+        ret.set_rs1(rs1);
+        ret.set_rs2(vs2);
         ret
     }
 

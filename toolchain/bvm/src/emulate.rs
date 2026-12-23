@@ -27,12 +27,14 @@ impl BvmState
         use InstructionLabel::*;
         let result = match label
         {
-            INSRTB => alu::insert_byte(a, b, c)?,
+            INSRTB | INSRTBI => alu::insert_byte(a, b, c)?,
             MAC => alu::mac(a, b, c)?,
-            ADD | EXTB | SUB | XOR | OR | DIV | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MV | MAX
-            | MIN | ADDI | SUBI | XORI | ORI | ANDI | SHRI | SHLI | SEQI | SLTI | LI | LUI | MULI | CONVERT
-            | VMINT_B | VMINT_E | VMINT_S | REM | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI | VMINT_SI | LOADI
-            | STOREI | LOAD | STORE =>
+            SEL => alu::sel(a, b, c)?,
+            ADD | EXTB | SGT | TAGEQ | TAGEQI | SMOD | SSAT | RESMOD | RESSAT | CLZ | TAGOF | EXTBI | SUB | BF
+            | JASI | JASR | JR | HALT | TRAP | BT | XOR | OR | DIV | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL
+            | MULH | MV | MAX | MIN | ADDI | SUBI | XORI | ORI | ANDI | SHRI | SHLI | SEQI | SLTI | LI | LUI | MULI
+            | CONVERT | VMINT_B | VMINT_E | VMINT_S | REM | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI | VMINT_SI
+            | LOADI | STOREI | LOAD | STORE =>
             {
                 bail!("Non-trinary instruction {} in trinary path", <&str>::from(label))
             }
@@ -59,10 +61,13 @@ impl BvmState
             SEQ | SEQI => alu::seq(a, b)?,
             MAX => alu::max(a, b)?,
             MIN => alu::min(a, b)?,
-            EXTB => alu::extract_byte(a, b)?,
+            EXTB | EXTBI => alu::extract_byte(a, b)?,
             DIV => alu::div(a, b)?,
             REM => alu::rem(a, b)?,
-            NEG | NOT | INSRTB | CONVERT | MV | LI | LUI | MAC =>
+            SGT => alu::sgt(a, b)?,
+            CLZ => todo!(),
+            TAGEQ | TAGEQI => alu::tageq(a, b)?,
+            NEG | NOT | SEL | INSRTB | INSRTBI | TAGOF | CONVERT | MV | LI | LUI | MAC =>
             {
                 unreachable!("{} is a unary or trinary instruction. Wrong control flow!", <&str>::from(label))
             }
@@ -80,6 +85,18 @@ impl BvmState
             STOREI => todo!(),
             LOAD => todo!(),
             STORE => todo!(),
+            //Monsters
+            SMOD => todo!(),
+            SSAT => todo!(),
+            RESMOD => todo!(),
+            RESSAT => todo!(),
+            BT => todo!(),
+            BF => todo!(),
+            JASI => todo!(),
+            JR => todo!(),
+            JASR => todo!(),
+            HALT => todo!(),
+            TRAP => todo!(),
         };
         Ok(result)
     }
@@ -92,14 +109,29 @@ impl BvmState
         {
             NOT => alu::not(a)?,
             NEG => alu::neg(a)?,
+            TAGOF => alu::tagof(a)?,
             MV => (*a, BvmFlags::Null()),
+            SMOD => todo!(),
+            SSAT => todo!(),
+            RESMOD => todo!(),
+            RESSAT => todo!(),
             ADD | SUB | MAX | MIN | MULI | XOR | OR | AND | SHL | SHR | SLT | SEQ | MUL | MULH | MAC | EXTB
             | INSRTB | ADDI | SUBI | DIV | XORI | SEQI | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN
             | VMINT_BI | VMINT_EI | VMINT_SI | REM | LOADI | STOREI | LOAD | STORE | ORI | ANDI | SHRI | SHLI
-            | SLTI | LI | LUI | CONVERT =>
+            | SLTI | LI | LUI | CONVERT | SGT | TAGEQ | CLZ | SEL =>
             {
                 unreachable!("Not a unary operation")
             }
+            TAGEQI => todo!(),
+            EXTBI => todo!(),
+            INSRTBI => todo!(),
+            BT => todo!(),
+            BF => todo!(),
+            JASI => todo!(),
+            JR => todo!(),
+            JASR => todo!(),
+            HALT => todo!(),
+            TRAP => todo!(),
         };
         Ok(result)
     }

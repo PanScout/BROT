@@ -6,6 +6,7 @@ use isa::{
         EncodingType::{self, HexC},
         Word,
     },
+    utils::float_to_fixed_u40,
 };
 use std::{env, range::Range};
 mod parser;
@@ -119,7 +120,7 @@ fn compile_and_go(args: Vec<String>) -> Result<()>
     let arg_struct = parser::bvm_args_parse(args, IS_COMPILE_AND_GO)?;
     let source_string = read_input(&arg_struct.input_file)?;
     let source_vector = clean_input(&source_string)?;
-    let instruction_vector: Vec<Word> = basm::assemble_all(&source_vector, PUT_COMMENTS)
+    let instruction_vector: Vec<Word> = basm::assemble_sourcelines(&source_vector, PUT_COMMENTS)
         .with_context(|| "ASSEMBLY FAILED")?
         .iter()
         .map(|wc| wc.word)
@@ -139,7 +140,7 @@ fn asm_invocation(args: Vec<String>) -> Result<()>
     let source_string = read_input(&arg_struct.input_file)?;
     let source_vec = clean_input(&source_string)?;
 
-    let word_comment_vec = basm::assemble_all(&source_vec, put_comments).with_context(|| "ASSEMBLY FAILED")?;
+    let word_comment_vec = basm::assemble_sourcelines(&source_vec, put_comments).with_context(|| "ASSEMBLY FAILED")?;
     let output_string: String =
         word_comment_vec.iter().map(|wc| wc.to_hex(arg_struct.output_encoding)).collect::<Vec<String>>().join("\n");
 
@@ -160,6 +161,9 @@ fn run_invocation(args: Vec<String>) -> Result<()>
 
 fn main() -> Result<()>
 {
+    let ans = float_to_fixed_u40(1.25, 39);
+    println!("{ans}");
+
     let args: Vec<String> = env::args().skip(1).collect();
     let arg_count = args.len();
     ensure!(!args.is_empty(), "No args supplied, exiting.\n{HELP_MESSAGE}");

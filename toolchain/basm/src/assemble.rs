@@ -1,15 +1,20 @@
+use std::collections::HashMap;
+use std::os::unix::raw::ino_t;
 use std::vec;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use arbitrary_int::{u5, u23, u40};
+use isa::InstructionGroup::{BTYPE, ITYPE, JITYPE, JTYPE, MITYPE, VMITYPE};
 use isa::constants::*;
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct, TypeLabel, Word, WordAndComment};
 use isa::utils::*;
 
 use owo_colors::OwoColorize;
+use proptest::num;
 
-use crate::SourceLine;
-
+use crate::ProcessingState::{Processed, Unprocessed};
+use crate::{SourceLine, tokenize_only_label};
+#[derive(Debug, Clone, Copy)]
 pub enum InstructionsExpanded
 {
     Single(Word),
@@ -30,20 +35,7 @@ impl InstructionsExpanded
     }
 }
 
-pub fn assemble_r_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let encoding = match tokens.operands
-    {
-        Operands::RType4 { rd, rs1, rs2, rs3 } => Word::construct_rtype_4(tokens.label, rd, rs1, rs2, rs3),
-        Operands::RType3 { rd, rs1, rs2 } => Word::construct_rtype_3(tokens.label, rd, rs1, rs2),
-        Operands::RType2 { rd, rs1 } => Word::construct_rtype_2(tokens.label, rd, rs1),
-        Operands::IType3 { .. } | Operands::IType2 { .. } => unreachable!("Non R-type entered into R type field"),
-    };
-
-    Ok(InstructionsExpanded::Single(encoding))
-}
-
-pub fn assemble_i_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
+pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     // Split a 40-bit immediate into LI (bits 0–22) and LUI (bits 23–39) words
     fn split_full(rd: u5, full: u40, datatype: ImmTypeLabel) -> (Word, Word)
@@ -57,36 +49,25 @@ pub fn assemble_i_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
         (li, lui)
     }
 
-    match tokens.operands
-    {
-        // LI / LUI
-        Operands::IType2 { rd, imm } => match imm.imm_val
-        {
-            ImmVal::Full(full) =>
-            {
-                ensure!(
-                    tokens.label != InstructionLabel::LUI,
-                    "Can't expand LUI value into two instructions. Please use LI instead."
-                );
-                let (li, lui) = split_full(rd, full, imm.datatype);
-                Ok(InstructionsExpanded::LiExpansion(li, lui))
-            }
-            _others @ ImmVal::Short(_) | _others @ ImmVal::Long(_) =>
-            {
-                let word = Word::construct_itype_2(tokens.label, rd, imm);
-                Ok(InstructionsExpanded::Single(word))
-            }
-        },
+    //let tokens: TokenStruct = super::tokenize_instruction(instruction_struct)
+    //    .with_context(|| format!("Could not tokenize instruction '{instruction_struct}'"))?;
 
-        // ADDI, XORI, etc.
-        Operands::IType3 { rd, rs1, imm } =>
+    use InstructionsExpanded::*;
+    use Operands::*;
+    let op = tokens.label;
+    let ret = match tokens.operands
+    {
+        RType4 { rd, rs1, rs2, rs3 } => Single(Word::construct_rtype_4(op, rd, rs1, rs2, rs3)),
+        RType3 { rd, rs1, rs2 } => Single(Word::construct_rtype_3(op, rd, rs1, rs2)),
+        RType2 { rd, rs1 } => Single(Word::construct_rtype_2(op, rd, rs1)),
+        IType3 { rd, rs1, imm } =>
         {
+            //Short case nothing needed to do
             if let ImmVal::Short(_) = imm.imm_val
             {
                 let word = Word::construct_itype_3(tokens.label, rd, rs1, imm);
                 return Ok(InstructionsExpanded::Single(word));
             }
-
             // Immediate is loaded into rd first, so rd == rs1 would clobber the source
             ensure!(
                 rd != rs1,
@@ -99,103 +80,57 @@ pub fn assemble_i_type(tokens: &TokenStruct) -> Result<InstructionsExpanded>
             if let ImmVal::Full(full) = imm.imm_val
             {
                 let (li, lui) = split_full(rd, full, imm.datatype);
-                Ok(InstructionsExpanded::LiLuiExpansion(li, lui, r_word))
+                LiLuiExpansion(li, lui, r_word)
             }
             else
+            //Long Case
             {
                 let li = Word::construct_itype_2(InstructionLabel::LI, rd, imm);
-                Ok(InstructionsExpanded::LiExpansion(li, r_word))
+                LiExpansion(li, r_word)
             }
         }
-
-        _others @ Operands::RType4 { .. } | _others @ Operands::RType3 { .. } | _others @ Operands::RType2 { .. } =>
+        IType2 { rd, imm } => match imm.imm_val
         {
-            Err(anyhow!("Non I-type entered into I-type assembler"))
-        }
-    }
-}
-pub fn assemble_c_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let mut word = Word::default();
-    word.tag = TypeLabel::INSTRUCTION;
-    Ok(InstructionsExpanded::Single(word))
-}
-
-pub fn assemble_s_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let mut word = Word::default();
-    word.tag = TypeLabel::INSTRUCTION;
-    Ok(InstructionsExpanded::Single(word))
-}
-
-pub fn assemble_b_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-    Ok(InstructionsExpanded::Single(word))
-}
-
-pub fn assemble_u_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let mut word = Word::default();
-    word.tag = TypeLabel::INSTRUCTION;
-    Ok(InstructionsExpanded::Single(word))
-}
-
-pub fn assemble_j_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let mut word = Word::default();
-    word.tag = TypeLabel::INSTRUCTION;
-    Ok(InstructionsExpanded::Single(word))
-}
-
-pub fn assemble_l_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let mut word = Word::default();
-    word.tag = TypeLabel::INSTRUCTION;
-    Ok(InstructionsExpanded::Single(word))
-}
-
-pub fn assemble_p_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let mut word = Word::default();
-    word.tag = TypeLabel::INSTRUCTION;
-    Ok(InstructionsExpanded::Single(word))
-}
-
-pub fn assemble_q_type(_instruction_tokens: &TokenStruct) -> Result<InstructionsExpanded>
-{
-    let mut word = Word::default();
-    word.tag = TypeLabel::INSTRUCTION;
-    Ok(InstructionsExpanded::Single(word))
+            ImmVal::Full(full) =>
+            {
+                ensure!(
+                    tokens.label != InstructionLabel::LUI,
+                    "Can't expand LUI value into two instructions. Please use LI instead."
+                );
+                let (li, lui) = split_full(rd, full, imm.datatype);
+                LiExpansion(li, lui)
+            }
+            _others @ ImmVal::Short(_) | _others @ ImmVal::Long(_) =>
+            {
+                let word = Word::construct_itype_2(tokens.label, rd, imm);
+                Single(word)
+            }
+        },
+        RType1 { rd } => Single(Word::construct_rtype_1(op, rd)),
+        Stype0 => Single(Word::construct_stype_0(op)),
+        JIType1 { imm } => Single(Word::construct_jitype_1(op, imm)),
+        Jtype1 { rs1 } => Single(Word::construct_jtype_1(op, rs1)),
+        JItype2 { rd, imm } => Single(Word::construct_jitype_2(op, rd, imm)),
+        Jtype2 { rd, rs1 } => Single(Word::construct_jtype_2(op, rd, rs1)),
+        Btype2 { rs1, imm } => Single(Word::construct_btype_2(op, rs1, imm)),
+        Qtype1 { rd } => Single(Word::construct_qtype_1(op, rd)),
+        QRtype1 { rs1 } => Single(Word::construct_qrtype_1(op, rs1)),
+        VRtype2 { rd, vs1 } => Single(Word::construct_vr_type_2(op, rd, vs1)),
+        VMtype3 { vd, vs1, vs2 } => Single(Word::construct_vm_type_3(op, vd, vs1, vs2)),
+        VMItype3 { vd, vs1, imm } => Single(Word::construct_vmi_type_3(op, vd, vs1, imm)),
+        MIType3 { rd, rs1, imm } => Single(Word::construct_mi_type_3(op, rd, rs1, imm)),
+        MRType3 { rd, rs1, vs2 } => Single(Word::construct_mr_type_3(op, rd, rs1, vs2)),
+    };
+    Ok(ret)
 }
 
 pub fn assemble(instruction: &str) -> Result<InstructionsExpanded>
 {
-    use isa::types::labels::InstructionGroup::*;
     let tokens: TokenStruct = super::tokenize_instruction(instruction)
         .with_context(|| format!("Could not tokenize instruction '{instruction}'"))?;
-    match tokens.group
-    {
-        RTYPE => assemble_r_type(&tokens),
-        CTYPE => assemble_c_type(&tokens),
-        ITYPE => assemble_i_type(&tokens),
-        STYPE => assemble_s_type(&tokens),
-        BTYPE => assemble_b_type(&tokens),
-        UTYPE => assemble_u_type(&tokens),
-        JTYPE => assemble_j_type(&tokens),
-        LTYPE => assemble_l_type(&tokens),
-        PTYPE => assemble_p_type(&tokens),
-        QTYPE => assemble_q_type(&tokens),
-        VRTYPE => todo!(),
-        VITYPE => todo!(),
-        MITYPE => todo!(),
-        MRTYPE => todo!(),
-    }
-    .with_context(|| format!("Could not assemble instruction '{instruction}' of group {}", tokens.group))
 
-    //Ok(instruction_bin)
-    //let r = instruction_bin?;
-    //Ok(r)
+    assemble_tokens(&tokens)
+        .with_context(|| format!("Could tokenize but could not assemble. Token struct was {:?}", tokens))
 }
 
 #[derive(Debug, Clone)]
@@ -204,89 +139,187 @@ pub struct ErrorMsg
     pub error_string: String,
     pub line: usize,
 }
-
-//todo need to do a two pass. first pass assembles all instructions with immediates including branches,
-//todo 2nd pass needs to resolve branch labels.
-pub fn assemble_all(instruction_vector: &[SourceLine], put_comments: bool) -> Result<Vec<WordAndComment>>
+#[derive(Clone)]
+pub enum ProcessingState
 {
-    let mut output_buffer: Vec<WordAndComment> = Vec::with_capacity(instruction_vector.len());
-    let mut error_vector: Vec<ErrorMsg> = Vec::with_capacity(100);
-
-    for SourceLine { line_num, instruction: source_instruction_string } in instruction_vector
+    Processed(Word),
+    Unprocessed(SourceLine),
+}
+//This is O(n^3) and ass I know stfu
+pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments: bool) -> Result<Vec<WordAndComment>>
+{
+    //todod make the input a vec of ProcessingState
+    fn is_flow_labal(label: &str) -> bool
     {
-        let instruction_bin = match assemble(source_instruction_string)
+        label.ends_with(':') && !label.contains(|c: char| char::is_ascii_whitespace(&c))
+    }
+    //Map all the states to unprocessed
+    let mut first_pass_buffer: Vec<ProcessingState> = Vec::with_capacity(instruction_vector.len());
+    //Now we are to process only the I-type instructions
+    for instr in instruction_vector
+    {
+        if let ProcessingState::Unprocessed(sline) = instr
         {
-            Ok(r) => r,
-            Err(e) =>
+            let instruction_str = &sline.instruction;
+
+            if is_flow_labal(instruction_str)
             {
-                error_vector.push(ErrorMsg { error_string: format!("{e:?}"), line: *line_num });
+                //This is a valid label skip and put it in the 2nd pass buffer.
+                first_pass_buffer.push(instr.clone());
                 continue;
             }
-        };
 
-        let mut push_to_vec = |word: Word, c: String| {
-            //let instruction_string_comment = format!("{}{}", r"\\", source_instruction_string);
-            let comment = if put_comments { Some(c) } else { None };
-            output_buffer.push(WordAndComment { word, comment });
-        };
-
-        let instruction_string_comment =
-            if put_comments { format!(r"//{}", source_instruction_string) } else { String::default() };
-
-        use InstructionsExpanded::*;
-        match instruction_bin
-        {
-            Single(word) =>
+            let label: InstructionLabel = tokenize_only_label(&sline.instruction)?;
+            let group = label.group();
+            //We expand everything thats not a branch or loop
+            if !matches!(group, BTYPE | JITYPE)
             {
-                push_to_vec(word, instruction_string_comment);
-                //let comment = if put_comments { None } else { Some(format!("{instruction_string_comment}")) };
-                //output_buffer.push(WordAndComment { word, comment });
-            }
-            LiExpansion(word1, word2) =>
-            {
-                let (li_comment, r_comment) = if put_comments
+                //We assemble, expand if needed and put in the buffer as processed
+                let expanded = assemble(&sline.instruction)
+                    .with_context(|| format!("Could not assemble '{instruction_str}' on line {}", sline.line_num))?
+                    .to_vec();
+                for w in expanded
                 {
-                    (
-                        format!("{instruction_string_comment}: LI Expansion Term"),
-                        format!("{instruction_string_comment}: R-type equivalent in expansion"),
-                    )
+                    first_pass_buffer.push(Processed(w));
                 }
-                else
-                {
-                    (String::default(), String::default())
-                };
-                push_to_vec(word1, li_comment);
-                push_to_vec(word2, r_comment);
-            }
-            LiLuiExpansion(word1, word2, word3) =>
-            {
-                let (li_comment, lui_comment, r_comment) = if put_comments
-                {
-                    (
-                        format!("{instruction_string_comment}: LI Expansion Term"),
-                        format!("{instruction_string_comment}: LUI Expansion Term"),
-                        format!("{instruction_string_comment}: R-type equivalent in expansion"),
-                    )
-                }
-                else
-                {
-                    (String::default(), String::default(), String::default())
-                };
-
-                push_to_vec(word1, li_comment);
-                push_to_vec(word2, lui_comment);
-                push_to_vec(word3, r_comment);
             }
         }
     }
 
-    if !error_vector.is_empty()
+    //Build loop table
+    let mut loop_hash_table: HashMap<String, u64> = HashMap::new();
+    let mut number_of_labels = 0;
+    for (index, ps) in first_pass_buffer.iter().enumerate()
     {
-        for ErrorMsg { error_string, line } in error_vector
+        if let Unprocessed(sl) = ps
         {
-            eprintln!("{} {}: {error_string}\n\n", "Error on line".red().bold(), line.red().bold());
+            if is_flow_labal(sl.instruction.as_str())
+            {
+                ensure!(
+                    !loop_hash_table.contains_key(&sl.instruction),
+                    "There are two loop labels with the same name. Conflict is '{}' on line {}",
+                    sl.instruction,
+                    sl.line_num
+                );
+                loop_hash_table.insert(
+                    sl.instruction.strip_prefix(':').context("Loop label missing ':'!")?.to_string(),
+                    index as u64,
+                );
+                number_of_labels += 1;
+            }
         }
-        bail!("");
     }
-    Ok(output_buffer)
+
+    for (_, v) in loop_hash_table.iter_mut()
+    {
+        *v -= number_of_labels;
+    }
+
+    let mut second_pass_buffer: Vec<Word> = Vec::with_capacity(first_pass_buffer.len());
+    for instr in first_pass_buffer.iter_mut()
+    {
+        match instr
+        {
+            Processed(word) =>
+            {
+                second_pass_buffer.push(*word);
+            }
+            Unprocessed(sline) =>
+            {
+                if is_flow_labal(&sline.instruction)
+                {
+                    //Skip labels
+                    continue;
+                }
+
+                let label: InstructionLabel = tokenize_only_label(&sline.instruction)?;
+                let group = label.group();
+                //Ignore JR types
+                if matches!(group, BTYPE | JITYPE)
+                {
+                    let loop_label = sline
+                        .instruction
+                        .split_ascii_whitespace()
+                        .last()
+                        .with_context(|| format!("Instruction '{} is missing a label!'", sline.instruction))?;
+                    let address = loop_hash_table.get(loop_label).with_context(|| {
+                        format!(
+                            "Label {loop_label} refers to a branch that doesn't exist! In instruction '{} on line {}'",
+                            sline.instruction, sline.line_num
+                        )
+                    })?.clone();
+                    let address_string = format!("{}:UINT", address.to_string());
+                    sline.instruction.replace(loop_label, &address_string);
+                }
+            }
+        }
+    }
+    Ok(second_pass_buffer)
+
+    //Now we go through and process all I types
+
+    //let mut output_buffer: Vec<WordAndComment> = Vec::with_capacity(instruction_vector.len());
+    //let mut error_vector: Vec<ErrorMsg> = Vec::with_capacity(100);
+    //
+    //let mut push_to_vec = |word: Word, c: String| {
+    //    let comment = if put_comments { Some(c) } else { None };
+    //    output_buffer.push(WordAndComment { word, comment });
+    //};
+    //
+    //for SourceLine { line_num, instruction: source_instruction_string } in instruction_vector
+    //{
+    //    let instruction_bin = match assemble_tokens(source_instruction_string)
+    //    {
+    //        Ok(r) => r,
+    //        Err(e) =>
+    //        {
+    //            error_vector.push(ErrorMsg { error_string: format!("{e:?}"), line: *line_num });
+    //            continue;
+    //        }
+    //    };
+    //
+    //    let instruction_string_comment =
+    //        if put_comments { format!(r"//{}", source_instruction_string) } else { String::default() };
+    //
+    //    let expansion_comment = |term: &str| {
+    //        if put_comments { format!("{instruction_string_comment}: {term}") } else { String::default() }
+    //    };
+    //
+    //    use InstructionsExpanded::*;
+    //    match instruction_bin
+    //    {
+    //        Single(word) =>
+    //        {
+    //            push_to_vec(word, instruction_string_comment);
+    //        }
+    //        LiExpansion(word1, word2) =>
+    //        {
+    //            let li_comment = expansion_comment("LI Expansion Term");
+    //            let r_comment = expansion_comment("R-type equivalent in expansion");
+    //
+    //            push_to_vec(word1, li_comment);
+    //            push_to_vec(word2, r_comment);
+    //        }
+    //        LiLuiExpansion(word1, word2, word3) =>
+    //        {
+    //            let li_comment = expansion_comment("LI Expansion Term");
+    //            let lui_comment = expansion_comment("LUI Expansion Term");
+    //            let r_comment = expansion_comment("R-type equivalent in expansion");
+    //
+    //            push_to_vec(word1, li_comment);
+    //            push_to_vec(word2, lui_comment);
+    //            push_to_vec(word3, r_comment);
+    //        }
+    //    }
+    //}
+    //
+    //if !error_vector.is_empty()
+    //{
+    //    for ErrorMsg { error_string, line } in error_vector
+    //    {
+    //        eprintln!("{} {}: {error_string}\n\n", "Error on line".red().bold(), line.red().bold());
+    //    }
+    //    bail!("");
+    //}
+    //Ok(output_buffer)
 }

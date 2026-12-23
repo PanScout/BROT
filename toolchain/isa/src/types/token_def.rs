@@ -63,23 +63,97 @@ pub enum Operands
 {
     RType4
     {
-        rd: u5, rs1: u5, rs2: u5, rs3: u5
+        rd: u5,
+        rs1: u5,
+        rs2: u5,
+        rs3: u5,
     },
     RType3
     {
-        rd: u5, rs1: u5, rs2: u5
+        rd: u5,
+        rs1: u5,
+        rs2: u5,
     },
     RType2
     {
-        rd: u5, rs1: u5
+        rd: u5,
+        rs1: u5,
     },
     IType3
     {
-        rd: u5, rs1: u5, imm: Imm
+        rd: u5,
+        rs1: u5,
+        imm: Imm,
     },
     IType2
     {
-        rd: u5, imm: Imm
+        rd: u5,
+        imm: Imm,
+    },
+    RType1
+    {
+        rd: u5,
+    },
+    Stype0,
+    JIType1
+    {
+        imm: Imm,
+    },
+    Jtype1
+    {
+        rs1: u5,
+    },
+    JItype2
+    {
+        rd: u5,
+        imm: Imm,
+    },
+    Jtype2
+    {
+        rd: u5,
+        rs1: u5,
+    },
+    Btype2
+    {
+        rs1: u5,
+        imm: Imm,
+    },
+    Qtype1
+    {
+        rd: u5,
+    },
+    QRtype1
+    {
+        rs1: u5,
+    },
+    VRtype2
+    {
+        rd: u5,
+        vs1: u5,
+    },
+    VMtype3
+    {
+        vd: u5,
+        vs1: u5,
+        vs2: u5,
+    },
+    VMItype3
+    {
+        vd: u5,
+        vs1: u5,
+        imm: Imm,
+    },
+    MIType3
+    {
+        rd: u5,
+        rs1: u5,
+        imm: Imm,
+    },
+    MRType3
+    {
+        rd: u5,
+        rs1: u5,
+        vs2: u5,
     },
 }
 

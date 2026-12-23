@@ -85,7 +85,7 @@ pub const SIGNED_FULL_RANGE: RangeInclusive<i64> = -(1i64 << 39)..=((1i64 << 39)
 
 pub const PACKED_LANES: u64 = 5;
 
-pub const VALID_OP_COUNTS: [usize; 3] = [2, 3, 4];
+pub const VALID_OP_COUNTS: [usize; 5] = [0, 1, 2, 3, 4];
 pub const MAX_OP_COUNT: usize = *VALID_OP_COUNTS.last().unwrap();
 
 pub const ZERO: u40 = u40::new(0);
@@ -139,4 +139,9 @@ pub const UNSIGNED_ARIMETHIC_TYPES: [TypeLabel; 3] = {
 pub const REGISTER_LOAD_OPS: [InstructionLabel; 3] = {
     use InstructionLabel::*;
     [MV, LI, LUI]
+};
+//Instructions that cannot be spilt into a pair, and cannot store a short immediate
+pub const LONG_IMM_INSTRUCTIONS: [InstructionLabel; 5] = {
+    use InstructionLabel::*;
+    [LUI, BT, BF, JASI, JMPI]
 };

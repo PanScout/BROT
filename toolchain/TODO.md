@@ -23,3 +23,9 @@
 - [ ] Fully working assembler for single file input and output
 - [ ] Fully Working Emulator
 - [ ] Multi-cycle VHDL core
+
+# New Instructions
+
+JAS
+
+BT RS1, IMM

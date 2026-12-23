@@ -1,0 +1,116 @@
+// ================= CLZ =================
+// Assumed: CLZ rd, rs1; counts over the 40 data bits; result is UINT;
+// zero gives 40. Every input here is UINT.
+
+// Fixed points
+LI   R3, 0:UINT;
+CLZ  R4, R3;                     // zero -> 40
+LI   R5, 40:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+LI   R3, 1:UINT;
+CLZ  R4, R3;                     // lowest bit only -> 39
+LI   R5, 39:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+LI   R3, 0:UINT;
+NOT  R3, R3;                     // all ones -> 0
+CLZ  R4, R3;
+LI   R5, 0:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+
+// Either side of a byte boundary
+LI   R3, 255:UINT;
+CLZ  R4, R3;                     // bit 7 -> 32
+LI   R5, 32:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+LI   R3, 256:UINT;
+CLZ  R4, R3;                     // bit 8 -> 31
+LI   R5, 31:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+
+// Either side of the 18-bit immediate tier
+LI   R3, 262143:UINT;            // 2^18 - 1
+CLZ  R4, R3;                     // bit 17 -> 22
+LI   R5, 22:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+LI   R3, 262144:UINT;            // 2^18
+CLZ  R4, R3;                     // bit 18 -> 21
+LI   R5, 21:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+
+// Single bits in the upper half of the word
+LI   R6, 1:UINT;
+SHLI R3, R6, 20:UINT;
+CLZ  R4, R3;                     // bit 20 -> 19
+LI   R5, 19:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+SHLI R3, R6, 38:UINT;
+CLZ  R4, R3;                     // bit 38 -> 1
+LI   R5, 1:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+SHLI R3, R6, 39:UINT;
+CLZ  R4, R3;                     // top bit -> 0
+LI   R5, 0:UINT;
+SEQ  R30, R4, R5;
+AND  R31, R31, R30;
+
+// Only the highest set bit matters
+SHLI R3, R6, 20:UINT;            // bit 20 alone
+SUBI R7, R3, 1:UINT;             // bits 0..19
+OR   R7, R7, R3;                 // bits 0..20
+CLZ  R4, R3;
+CLZ  R8, R7;
+SEQ  R30, R4, R8;
+AND  R31, R31, R30;
+
+// Normalising: shifting left by CLZ puts the top set bit at bit 39
+LI   R3, 12345:UINT;
+CLZ  R4, R3;                     // 26
+SHL  R7, R3, R4;
+CLZ  R8, R7;                     // 0
+LI   R5, 0:UINT;
+SEQ  R30, R8, R5;
+AND  R31, R31, R30;
+
+// Integer log2: x >> (39 - CLZ(x)) == 1
+LI   R9, 39:UINT;
+SUB  R10, R9, R4;                // 13
+SHR  R11, R3, R10;
+SEQ  R30, R11, R6;
+AND  R31, R31, R30;
+
+// rd == rs1
+MV   R12, R3;
+CLZ  R12, R12;
+SEQ  R30, R12, R4;
+AND  R31, R31, R30;
+
+// A larger value has fewer leading zeros
+LI   R3, 100:UINT;
+LI   R7, 1000:UINT;
+CLZ  R4, R3;                     // 33
+CLZ  R8, R7;                     // 30
+SLT  R30, R8, R4;
+AND  R31, R31, R30;
+
+// CLZ neither sets nor clears flags
+LI   R3, 0:UINT;
+CLZ  R4, R3;
+SSAT R13;                        // still clear
+NOT  R30, R13;
+AND  R31, R31, R30;
+SMOD R13;
+NOT  R30, R13;
+AND  R31, R31, R30;
+RESSAT R28;                      // set SAT by hand
+CLZ  R4, R3;
+SSAT R13;                        // still set, and this read clears it
+AND  R31, R31, R13;

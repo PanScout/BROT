@@ -42,6 +42,16 @@ pub fn float_to_fixed(x: f64, frac: i32) -> u64
     dbg!(ret.value());
     ret.value() as i64 as u64
 }
+
+pub fn float_to_fixed_u40(x: f64, frac: i32) -> u40
+{
+    let ret = u40::masked_new((f64::abs(x) * 2.0_f64.powi(frac)).round() as u64);
+    if x < 0.0
+    {
+        return u40::masked_new(ret.value().wrapping_neg() & MASK_40);
+    }
+    u40::masked_new(ret.value() as i64 as u64)
+}
 //pub fn sign_extend_40(raw: u64) -> i64
 //{
 //    (raw << 24).cast_signed() >> 24
@@ -55,6 +65,11 @@ pub fn sign_extend_short(raw: u64) -> i64
 pub fn sign_extend_long(raw: u64) -> i64
 {
     ((raw << 41) as i64) >> 41
+}
+
+fn u40_to_i64(a: u40) -> i64
+{
+    i40::masked_new(a.value()).value() as i64
 }
 
 //pub fn to_i40(x: u40) -> i40

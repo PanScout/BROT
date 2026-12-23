@@ -7,7 +7,7 @@ use super::*;
 use crate::BvmFlags::Saturated;
 use crate::{alu::shl, emulate::alu::*};
 
-use isa::utils::float_to_fixed;
+use isa::utils::*;
 
 const SIGNED_MAX: i64 = *SIGNED_FULL_RANGE.end();
 const SIGNED_MIN: i64 = *SIGNED_FULL_RANGE.start();
@@ -422,8 +422,9 @@ fn signed_div_test(t: TypeLabel, a: i64, b: i64) -> i64
     alu::div(&w1, &w2).expect("Division error encountered in test").0.get_data_as_i64()
 }
 
-#[test_case(SINT, SIGNED_MIN, -1 => BvmFlags::Saturated(true); "sint saturation")]
-#[test_case(SMOD, SIGNED_MIN, -1 => BvmFlags::ModularWrap(true); "sint saturation")]
+#[test_case(SINT, SIGNED_MIN, -1 => BvmFlags::Saturated(true); "sint saturation flag")]
+#[test_case(SMOD, SIGNED_MIN, -1 => BvmFlags::ModularWrap(true); "umod wrap flag")]
+#[test_case(SMOD, SIGNED_MAX, -1 => BvmFlags::ModularWrap(false); "smod doesn't wrap")]
 #[test_case(SINT, SIGNED_MAX, -1 => BvmFlags::Saturated(false); "sint saturation")]
 fn signed_div_flag_test(t: TypeLabel, a: i64, b: i64) -> BvmFlags
 {
@@ -432,6 +433,30 @@ fn signed_div_flag_test(t: TypeLabel, a: i64, b: i64) -> BvmFlags
     alu::div(&w1, &w2).expect("Division error encountered in test").1
 }
 
+//Examples should be 5/4 4/5 1/3 3/1 5/2
+
+#[test_case(Q31_8, float_to_fixed_u40(5.0, 8), float_to_fixed_u40(4.0, 8) => float_to_fixed_u40(1.25, 8))]
+#[test_case(Q31_8, float_to_fixed_u40(5.0, 8), float_to_fixed_u40(4.0, 8) => float_to_fixed_u40(1.25, 8))]
+#[test_case(Q31_8, float_to_fixed_u40(1.0, 8), float_to_fixed_u40(3.0, 8) => float_to_fixed_u40(1.0/3.0, 8))]
+#[test_case(Q31_8, float_to_fixed_u40(1.0, 8), float_to_fixed_u40(-3.0, 8) => float_to_fixed_u40(-1.0/3.0, 8))]
+#[test_case(Q31_8, float_to_fixed_u40(100_000_000.0, 8), float_to_fixed_u40(f64::powf(2.0,-8.0), 8) => u40::masked_new(i40::MAX.value()))]
+#[test_case(Q31_8, float_to_fixed_u40(-100_000_000.0, 8), float_to_fixed_u40(f64::powf(2.0,-8.0), 8) => u40::masked_new(i40::MIN.value()))]
+#[test_case(Q7_32, float_to_fixed_u40(5.0, 32), float_to_fixed_u40(4.0, 32) => float_to_fixed_u40(1.25, 32))]
+#[test_case(Q7_32, float_to_fixed_u40(5.0, 32), float_to_fixed_u40(4.0, 32) => float_to_fixed_u40(1.25, 32))]
+#[test_case(Q7_32, float_to_fixed_u40(1.0, 32), float_to_fixed_u40(3.0, 32) => float_to_fixed_u40(1.0/3.0, 32))]
+#[test_case(Q7_32, float_to_fixed_u40(1.0, 32), float_to_fixed_u40(-3.0, 32) => float_to_fixed_u40(-1.0/3.0, 32))]
+#[test_case(Q7_32, float_to_fixed_u40(22.0, 32), float_to_fixed_u40(7.0, 32) => float_to_fixed_u40(22.0/7.0, 32))]
+//#[test_case(Q19_20, float_to_fixed_u40(4.0, 20), float_to_fixed_u40(5.0, 20) => float_to_fixed_u40(1.0/3.0, 20))]
+//#[test_case(Q19_20, float_to_fixed_u40(3.0, 20), float_to_fixed_u40(1.0, 20) => float_to_fixed_u40(3.0, 20))]
+//#[test_case(Q19_20, float_to_fixed_u40(5.0, 20), float_to_fixed_u40(2.0, 20) => float_to_fixed_u40(2.5, 20))]
+fn signed_div_test_fixeds(t: TypeLabel, a: u40, b: u40) -> u40
+{
+    let w1 = Word { tag: t, data: u40::masked_new(a) };
+    let w2 = Word { tag: t, data: u40::masked_new(b) };
+    let ans = float_to_fixed_u40(1.25, 39);
+    println!("{ans}");
+    alu::div(&w1, &w2).expect("Division error encountered in test").0.data
+}
 //#[test]
 //fn fixed_div_test()
 //{

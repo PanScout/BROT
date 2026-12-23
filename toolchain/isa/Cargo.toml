@@ -17,3 +17,6 @@ path = "src/isa.rs"
 [dev-dependencies]
 pretty_assertions = { workspace = true }
 test-case = { workspace = true }
+
+[lints]
+workspace = true

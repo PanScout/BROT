@@ -107,7 +107,7 @@ use isa::types::token_def::ImmVal::Short;
 #[test_case("FALSE", ImmTypeLabel::BOOL => ImmVal::Short(u18::new(0)) ; "bool false")]
 fn process_imm_accepts(input: &str, label: isa::types::ImmTypeLabel) -> ImmVal
 {
-    let imm = process_imm(&format!("{input}:{}", <&str>::from(label))).unwrap();
+    let imm = process_imm(InstructionLabel::ADD, &format!("{input}:{}", <&str>::from(label))).unwrap();
     assert_eq!(imm.datatype, label);
     imm.imm_val
 }
@@ -126,7 +126,7 @@ fn process_imm_accepts(input: &str, label: isa::types::ImmTypeLabel) -> ImmVal
 #[test_case("5 4 3 2", ImmTypeLabel::UPACKED ; "upacked too few lanes")]
 fn process_imm_rejects(input: &str, label: ImmTypeLabel)
 {
-    let r = process_imm(&format!("{input}:{}", <&str>::from(label)));
+    let r = process_imm(InstructionLabel::ADD, &format!("{input}:{}", <&str>::from(label)));
     assert!(r.is_err(), "expected Err, got {r:?}");
 }
 
@@ -194,7 +194,7 @@ fn instr_word(data: u64) -> Word
 #[test_case(&r_four_helper(InstructionLabel::INSRTB, 3, 4, 5, 6) => instr_word(0b00010010_00011_00100_00101_00110_000000000000) ; "basic INSRTB test")]
 fn test_r_type(instr: &TokenStruct) -> Word
 {
-    match assemble_r_type(instr).unwrap()
+    match instr
     {
         InstructionsExpanded::Single(word) => word,
         _ => panic!("R-type should assemble to a single word"),

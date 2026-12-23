@@ -1,9 +1,12 @@
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 use strum::{EnumCount, EnumIter, EnumString, IntoStaticStr};
 
-use crate::types::ArgCount::{Four, Three, Two};
+use crate::{
+    ImmTypeLabel::{Q15_24, Q19_20, Q23_16, Q31_8},
+    types::ArgCount::{Four, Three, Two},
+};
 
-use anyhow::{Error, Result, bail};
+use anyhow::{Context, Error, Result, bail, ensure};
 
 #[repr(u64)]
 #[derive(
@@ -20,6 +23,7 @@ use anyhow::{Error, Result, bail};
     IntoStaticStr,
     EnumCount,
     Default,
+    Hash,
 )]
 
 pub enum TypeLabel
@@ -50,6 +54,25 @@ pub enum TypeLabel
     //SYSTEM TYPES/MEM
     INSTRUCTION,
     INERT,
+    TAG,
+}
+
+impl TypeLabel
+{
+    pub fn get_fixed_frac(&self) -> u32
+    {
+        use TypeLabel::*;
+        match &self
+        {
+            Q31_8 => 8,
+            Q23_16 => 16,
+            Q19_20 => 20,
+            Q15_24 => 24,
+            Q7_32 => 32,
+            FREE | UINT | SINT | UMOD | SMOD | TAG | UPACKED | SPACKED | BOOL | VIEWB | VIEWBW | VIEWL
+            | INSTRUCTION | INERT => panic!("Calling get-fixed_frac on fixed type: '{self}'"),
+        }
+    }
 }
 
 #[repr(u64)]
@@ -80,7 +103,16 @@ pub enum ImmTypeLabel
     Q15_24 = 9,
     Q7_32 = 10,
     SPACKED = 11,
+    TAG = 12,
     //Constrained subset of type for immediates
+}
+
+impl ImmTypeLabel
+{
+    pub fn get_fixed_frac(&self) -> u64
+    {
+        TypeLabel::from(*self).get_fixed_frac().into()
+    }
 }
 
 impl TryFrom<TypeLabel> for ImmTypeLabel
@@ -103,6 +135,7 @@ impl TryFrom<TypeLabel> for ImmTypeLabel
             TypeLabel::Q7_32 => Ok(ImmTypeLabel::Q7_32),
             TypeLabel::SPACKED => Ok(ImmTypeLabel::SPACKED),
             TypeLabel::Q19_20 => Ok(ImmTypeLabel::Q19_20),
+            TypeLabel::TAG => Ok(ImmTypeLabel::TAG),
             TypeLabel::FREE
             | TypeLabel::VIEWBW
             | TypeLabel::INSTRUCTION
@@ -131,6 +164,7 @@ impl From<ImmTypeLabel> for TypeLabel
             ImmTypeLabel::Q7_32 => TypeLabel::Q7_32,
             ImmTypeLabel::SPACKED => TypeLabel::SPACKED,
             ImmTypeLabel::Q19_20 => TypeLabel::Q19_20,
+            ImmTypeLabel::TAG => TypeLabel::TAG,
         }
     }
 }
@@ -154,19 +188,17 @@ pub enum InstructionGroup
     //These are grouped by argument format
     RTYPE = 0,
     ITYPE,
-    CTYPE,
     VRTYPE,
-    VITYPE,
+    VMTYPE,
+    VMITYPE,
     MITYPE,
     MRTYPE,
-    //sus beyond here
-    STYPE,
+    STYPE,  //System for HALT, ECALL, etc
+    JTYPE,  //Jump with registers
+    JITYPE, //Jump with immediates
+    QTYPE,  //Query type for interacting with registers
+    QRTYPE,
     BTYPE,
-    UTYPE,
-    JTYPE,
-    LTYPE,
-    PTYPE,
-    QTYPE,
 }
 
 #[repr(u64)]
@@ -195,19 +227,36 @@ pub enum InstructionLabel
     NOT,
     SHL,
     SHR,
-    SLT, // rd = 1 if rs1 < rs2 else 0, output is bool
-    SEQ, // rd = 1 if rs1 == rs2 else 0,
-    NEG, // flip sign, error on unsigned.
+    SGT,   // rd = 1 if rs1 > rs1 else o output is bool //TODO
+    SLT,   // rd = 1 if rs1 < rs2 else 0, output is bool
+    SEQ,   // rd = 1 if rs1 == rs2 else 0,
+    TAGEQ, //tag1 == tag2
+    //TODO Make the status flags sticky (set by any op that wraps/saturates, never cleared by ops).
+    //     SMOD and SSAT then become read-and-clear: rd = flag as bool, then flag = 0.
+    //     SMOD right after a UMOD ADD still works as carry-out.
+    SMOD,   //Set if modular wrap //TODO
+    SSAT,   //Set if satuared //TODO
+    RESMOD, //Sets MOD flag equal to register, accepts only bools.
+    RESSAT, //Sets SAT flag equal to register, accepts only bools.
+    CLZ,    //count leading zeroes
+    NEG,    // flip sign, error on unsigned.
     MUL,
     MULH,
     MAC, // ( rd <- rs1  * rs2 + rs3)
+    //TODO SEL rd, rs1, rs2, rs3: rd = rs2 if rs1 else rs3. rs1 must be BOOL, traps otherwise.
+    SEL, //     Same 3-source format as MAC. rd takes the tag of whichever source is chosen. //TODO
     MV,
     MAX,
     MIN,
     EXTB,   //Extract from packed into register
     INSRTB, //Insert from register into packed
     DIV,
-    REM,
+    REM, //TODO
+    //TODO (later) CLZ rd, rs1: count leading zeros. Add when writing software sqrt/log/normalization.
+    //CLZ,
+    //TODO (later) TAGOF rd, rs1: rd = numeric tag encoding of rs1 as a plain UINT (no TAG type needed).
+    //     Only add if TAGEQI chains become a bottleneck for dynamic dispatch.
+    TAGOF,
 
     // I-type
     ADDI,
@@ -219,11 +268,17 @@ pub enum InstructionLabel
     SHLI,
     SEQI,
     SLTI,
+    TAGEQI, //Tag equal immediate //TODO
     LI,
     LUI,
     MULI,
+    EXTBI,
+    //     Needs two source registers plus an immediate, so it does not fit plain I-type encoding.
 
     // C-type
+    //TODO Finish CONVERT. Needs two modes: value conversion (SINT -8 -> UINT saturates to 0,
+    //     Q -> int rounds) and bit reinterpretation (same 40 bits, new tag, e.g. UINT -> UPACKED).
+    //     Must refuse INSTRUCTION and the VIEW types as a target, or programs can forge them.
     CONVERT,
 
     //VR Type
@@ -235,6 +290,7 @@ pub enum InstructionLabel
     VLEN, //last index + 1
 
     //VI Type
+    //TODO when passed a postive number grab N elements from the beginning.
     VMINT_BI,
     VMINT_EI,
     VMINT_SI,
@@ -244,8 +300,38 @@ pub enum InstructionLabel
     STOREI,
 
     //MR Type
+    //TODO STORE/STOREI must not overwrite a word tagged INSTRUCTION, if a view can ever cover code.
     LOAD,
     STORE,
+
+    //Branches
+    //TODO Fetch must trap if the word at PC is not tagged INSTRUCTION. This applies to every
+    //     fetch, including plain fall-through, not just jump targets.
+    //TODO BT rs1, target: if rs1 is true, PC = target. rs1 must be BOOL, traps otherwise.
+    BT,
+    //TODO BF rs1, target: if rs1 is false, PC = target. rs1 must be BOOL, traps otherwise.
+    BF,
+    //TODO JMP target: PC = target, unconditionally.
+
+    //Calls
+    //TODO JAL rd, target: rd = PC + 1 as UINT (return address), then PC = target. Function call.
+    JASI,
+    //TODO JR rs1: PC = value in rs1 (must be UINT). Function return, also used for jump tables.
+    JR,
+    //TODO JALR rd, rs1: rd = PC + 1 as UINT, then PC = value in rs1 (must be UINT).
+    //     Call through a function pointer. Compute PC + 1 before overwriting PC, in case
+    //     rd and rs1 are the same register.
+    JASR,
+    JMPI,
+
+    //System
+    //TODO HALT: stop execution.
+    HALT,
+    //TODO TRAP imm: raise a trap with code imm. Fatal for now. Use BT/BF to skip over it for asserts.
+    TRAP,
+    //TODO (with interrupts) ERET: return from a trap handler, restoring PC and the status register
+    //     that the hardware shadowed on trap entry. Also needs interrupt enable/disable.
+    //ERET,
 }
 
 pub enum TypeGroup
@@ -268,6 +354,7 @@ pub enum TypeGroup
     Bool,
     Free,
     Inert,
+    Tag,
 }
 impl TryFrom<TypeLabel> for TypeGroup
 {
@@ -292,6 +379,7 @@ impl TryFrom<TypeLabel> for TypeGroup
             Q15_24 => Fixed { frac: 24 },
             Q7_32 => Fixed { frac: 32 },
             INERT => Inert,
+            TAG => Tag,
             VIEWB | VIEWBW | VIEWL => todo!("Views not done"),
             INSTRUCTION => bail!("Cannot convert instructions. Has no valid groups."),
         };
@@ -301,76 +389,127 @@ impl TryFrom<TypeLabel> for TypeGroup
 
 impl InstructionLabel
 {
-    pub fn group(&self) -> InstructionGroup
+    fn get_arg_count_and_group(&self) -> (ArgCount, InstructionGroup)
     {
+        use ArgCount::*;
         use InstructionGroup::*;
         use InstructionLabel::*;
+
         match self
         {
-            ADD | SUB | XOR | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC | MV | EXTB | INSRTB
-            | MAX | MIN | DIV | REM => RTYPE,
+            // ZERO
+            HALT | TRAP => (Zero, STYPE),
 
-            ADDI | SUBI | MULI | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | LI | LUI => ITYPE,
+            // ONE ARG
+            //Format is RD
+            SMOD | SSAT => (One, QTYPE),
+            //Format is RS1
+            RESMOD | RESSAT => (One, QRTYPE),
 
-            CONVERT => CTYPE,
+            //Format is IMM
+            JMPI => (One, JITYPE),
+            //Format is RS1
+            JR => (One, JTYPE),
 
-            VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN => VRTYPE,
+            // TWO ARG
+            //Format is RD, Imm
+            JASI => (Two, JITYPE),
+            //Format is RD, RS1
+            JASR => (Two, JTYPE),
+            //Format is RD, VS1
+            VBASE | VEND | VLEN => (Two, VRTYPE),
 
-            VMINT_BI | VMINT_EI | VMINT_SI => VITYPE,
+            //RD RS1
+            NOT | NEG | MV | TAGOF | CLZ => (Two, RTYPE),
+            //RD IMM
+            LI | LUI => (Two, ITYPE),
+            //RS1 Imm
+            BT | BF => (Two, BTYPE),
 
-            LOADI | STOREI => MITYPE,
+            // THREE ARG
+            //Format is RD, RS1, RS2
+            ADD | SUB | XOR | OR | AND | SHL | SHR | SLT | SEQ | MUL | MULH | EXTB | MAX | MIN | DIV | REM | SGT
+            | TAGEQ => (Three, RTYPE),
 
-            LOAD | STORE => MRTYPE,
+            //Format is RD, RS1, Imm
+            ADDI | SUBI | MULI | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | TAGEQI => (Three, ITYPE),
+            CONVERT | EXTBI => (Three, ITYPE),
+            //Format is VD, VS1, RS1
+            VMINT_B | VMINT_E | VMINT_S => (Three, VMTYPE),
+            //Format is VD, VS1, IMM
+            VMINT_BI | VMINT_EI | VMINT_SI => (Three, VMITYPE),
+            //Format is RD, RS1, IMM
+            LOADI | STOREI => (Three, MITYPE),
+            //Format is RD, RS1, VS2
+            LOAD | STORE => (Three, MRTYPE),
+
+            // Four-arg
+            //Format is RD, RS1, RS2, RS3
+            MAC | INSRTB | SEL => (Four, RTYPE),
+            //There's no INSRTBI due to how complex and unique its encoding is.
         }
     }
 
-    //Refactor to do label -> group -> arg count
+    pub fn group(&self) -> InstructionGroup
+    {
+        self.get_arg_count_and_group().1
+    }
+
     pub fn get_arg_count(&self) -> ArgCount
     {
-        use InstructionLabel::*;
-        match self
-        {
-            NOT | NEG | MV | LI | LUI => Two,
-            MAC | INSRTB => Four,
-            CONVERT => todo!(),
-            ADD | SUB | XOR | OR | AND | SHL | SHR | SLT | SEQ | MUL | MULH | MAX | MIN | EXTB | DIV | REM | ADDI
-            | SUBI | XORI | ORI | ANDI | SHRI | SHLI | SEQI | SLTI | MULI | VMINT_B | VMINT_E | VMINT_S | VBASE
-            | VEND | VLEN | VMINT_BI | VMINT_EI | VMINT_SI | LOADI | STOREI | LOAD | STORE => Three,
-        }
+        self.get_arg_count_and_group().0
     }
 
     pub fn itype_to_rtype_equivalent(&self) -> Result<InstructionLabel>
     {
+        //Possibly very jank? Relies on every I type ending with an I.
         use InstructionLabel::*;
-        match self
-        {
-            //todo add the views
-            ADDI => Ok(ADD),
-            SUBI => Ok(SUB),
-            XORI => Ok(XOR),
-            ORI => Ok(OR),
-            ANDI => Ok(AND),
-            SHRI => Ok(SHR),
-            SHLI => Ok(SHL),
-            SEQI => Ok(SEQ),
-            SLTI => Ok(SLT),
-            MULI => Ok(MUL),
-            LOADI => Ok(LOAD),
-            STOREI => Ok(STORE),
-            ADD | SUB | XOR | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC | MV | MAX | MIN
-            | EXTB | INSRTB | CONVERT | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI
-            | VMINT_SI | LOAD | STORE | DIV | REM | LI | LUI =>
-            {
-                bail!("'{}' is not an I-type instruction to map from or has no mapping", <&str>::from(self));
-            }
-        }
+
+        ensure!(!matches!(self, LI | LUI | JASI | JMPI), "Cannot map {self} to an RTYPE! Invalid");
+
+        let instruction = self
+            .to_string()
+            .strip_suffix("I")
+            .with_context(|| format!("Could not convert {self} to an ITYPE, does not does not have an I suffix"))?
+            .to_string();
+
+        InstructionLabel::try_from(instruction.as_str())
+            .with_context(|| format!("Could not map {instruction} to an RTYPE!"))
+
+        // use InstructionLabel::*;
+        // match self
+        // {
+        //     //todo add the views
+        //     ADDI => Ok(ADD),
+        //     SUBI => Ok(SUB),
+        //     XORI => Ok(XOR),
+        //     ORI => Ok(OR),
+        //     ANDI => Ok(AND),
+        //     SHRI => Ok(SHR),
+        //     SHLI => Ok(SHL),
+        //     SEQI => Ok(SEQ),
+        //     SLTI => Ok(SLT),
+        //     MULI => Ok(MUL),
+        //     LOADI => Ok(LOAD),
+        //     STOREI => Ok(STORE),
+        //     TAGEQI => Ok(TAGEQ),
+        //     SGT | ADD | TAGEQ | SMOD | SSAT | RESMOD | RESSAT | CLZ | SEL | TAGOF | BT | BF | JAS | JR | JASR
+        //     | HALT | JMP | TRAP | SUB | XOR | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC | MV
+        //     | MAX | MIN | EXTB | INSRTB | CONVERT | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI
+        //     | VMINT_EI | VMINT_SI | LOAD | STORE | DIV | REM | LI | LUI =>
+        //     {
+        //         bail!("'{}' is not an I-type instruction to map from or has no mapping", <&str>::from(self));
+        //     }
+        //}
     }
 }
 
-#[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, IntoPrimitive, TryFromPrimitive)]
+#[repr(u32)]
+#[derive(Debug, Clone, Copy, PartialEq, IntoPrimitive, TryFromPrimitive, EnumIter)]
 pub enum ArgCount
 {
+    Zero = 0,
+    One = 1,
     Two = 2,
     Three = 3,
     Four = 4,

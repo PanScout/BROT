@@ -166,8 +166,8 @@ impl BvmState
                 Q19_20 => Some(20),
                 Q15_24 => Some(24),
                 Q7_32 => Some(32),
-                FREE | UINT | SINT | UMOD | SMOD | UPACKED | SPACKED | BOOL | VIEWB | VIEWBW | VIEWL | INSTRUCTION
-                | INERT => None,
+                FREE | UINT | TAG | SINT | UMOD | SMOD | UPACKED | SPACKED | BOOL | VIEWB | VIEWBW | VIEWL
+                | INSTRUCTION | INERT => None,
             }
         }
 
@@ -197,6 +197,7 @@ impl BvmState
                 t if SIGNED_ARIMETHIC_TYPES.contains(&t) => sext(w.to_u64()).to_string(),
                 FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW
                 | VIEWL | INSTRUCTION | INERT => w.data.value().to_string(),
+                tag => tag.to_string(),
             }
         }
         writeln!(trace_string, "\n\n")?;
