@@ -1,4 +1,3 @@
-use std::ops::Div;
 use std::ops::Mul;
 use std::ops::Shl;
 use std::ops::Shr;
@@ -6,7 +5,6 @@ use std::ops::Shr;
 use anyhow::Ok;
 use arbitrary_int::prelude::*;
 use arbitrary_int::{i40, u40};
-use isa::TypeLabel::BOOL;
 use isa::constants::*;
 
 use isa::types::TypeGroup;
@@ -14,12 +12,11 @@ use isa::types::TypeLabel;
 use isa::types::Word;
 
 use anyhow::{Result, bail, ensure};
-use isa::utils::extract_bits;
 
-use crate::BvmFlags;
-use crate::BvmFlags::Null;
+use crate::bvm_def::BvmFlags;
+use crate::bvm_def::BvmFlags::Null;
 
-pub type AluResult = (Word, BvmFlags);
+pub(crate) type AluResult = (Word, BvmFlags);
 
 fn ensure_same_tag(a: &Word, b: &Word) -> Result<()>
 {
@@ -926,12 +923,14 @@ pub fn rem(_a: &Word, _b: &Word) -> Result<AluResult>
 
 //Converts the Word a to the type b.
 // Example CONVERT R3, R2, UINT
-pub fn convert(source_word: &Word, b: &Word) -> Result<AluResult>
+pub fn convert(a: &Word, b: &Word) -> Result<AluResult>
 {
     const SINT: (bool, bool) = (true, true);
     const SMOD: (bool, bool) = (true, false);
     const UINT: (bool, bool) = (false, true);
     const UMOD: (bool, bool) = (false, false);
+
+    let source_word = a;
 
     use isa::TypeGroup::*;
     let (source_type, target_type) = (source_word.tag, b.get_convert_target_label()?);
@@ -1089,4 +1088,9 @@ pub(crate) fn sel(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
 pub(crate) fn tagof(a: &Word) -> Result<AluResult>
 {
     Ok((Word { tag: TypeLabel::TAG, data: u40::new(a.tag.into()) }, BvmFlags::Null()))
+}
+
+pub(crate) fn clz(a: &Word) -> Result<AluResult>
+{
+    todo!();
 }

@@ -1,0 +1,256 @@
+use std::os::macos::raw::stat;
+
+use anyhow::{Context, Ok, bail, ensure};
+use arbitrary_int::u40;
+use isa::{
+    InstructionLabel::{self, INSRTB, SSAT},
+    Operands, Reg, TypeLabel, Word,
+    constants::{BitRange, ROM_SIZE},
+    utils::extract_bits,
+};
+
+use crate::{
+    bvm_def::BvmState,
+    emulate::alu::{self, AluResult},
+};
+use anyhow::Result;
+
+impl BvmState
+{
+    fn set_reg_with_flag(&mut self, label: &InstructionLabel, rd: Reg)
+    {
+        use InstructionLabel::*;
+        let flag = match label
+        {
+            SMOD => self.status.wrap,
+            SSAT => self.status.sat,
+            _others => panic!("Not a set reg with flag op"),
+        };
+        let flag_word = Word { tag: TypeLabel::BOOL, data: u40::new(flag as u64) };
+        self.write_gpr(flag_word, rd);
+    }
+
+    fn set_flag_with_reg(&mut self, label: &InstructionLabel, rs1: Reg) -> Result<()>
+    {
+        use InstructionLabel::*;
+        let status_to_write = self.read_gpr(rs1);
+        ensure!(
+            status_to_write.tag == TypeLabel::BOOL,
+            "Trying to write a non-BOOL to a status reg: {}",
+            status_to_write.tag
+        );
+        let flag_word = Word { tag: TypeLabel::BOOL, data: u40::new(flag as u64) };
+        self.write_gpr(flag_word, rd);
+        Ok(())
+    }
+    fn pure_register_op(&mut self, label: &InstructionLabel, a: &Word, rd: Reg) -> Result<()>
+    {
+        use InstructionLabel::*;
+        match label
+        {
+            LI =>
+            {
+                self.write_gpr(*a, rd);
+            }
+            LUI =>
+            {
+                let rd_type = self.read_gpr(rd).tag;
+                let imm_type = a.tag;
+                ensure!(
+                    rd_type == imm_type,
+                    "Cannot use LUI on a target register of a different type! RD was {rd_type}, LUI was {imm_type}"
+                );
+                let br_lower = BitRange::new(16, 0);
+                let rd_lower = extract_bits(self.read_gpr(rd).data, br_lower);
+                let imm_upper = a.data << 17;
+                let insert = Word { tag: rd_type, data: imm_upper | rd_lower };
+                self.write_gpr(insert, rd);
+            }
+            MV =>
+            {
+                self.write_gpr(*a, rd);
+            }
+            _others => panic!("Not a pure register op: {label}"),
+        }
+        Ok(())
+    }
+
+    fn execute_tri_arimethic(label: &InstructionLabel, a: &Word, b: &Word, c: &Word) -> Result<AluResult>
+    {
+        use InstructionLabel::*;
+
+        let result = match label
+        {
+            MAC => alu::mac(a, b, c),
+            SEL => alu::sel(a, b, c),
+            INSRTB => alu::insert_byte(a, b, c),
+            _others => panic!("panic in tri path {label}"),
+        }
+        .with_context(|| format!("Issue executing trinary instruction {label}"))?;
+        Ok(result)
+    }
+    fn execute_bi_arimethic(label: &InstructionLabel, a: &Word, b: &Word) -> Result<AluResult>
+    {
+        use InstructionLabel::*;
+
+        let result = match label
+        {
+            ADD | ADDI => alu::add(a, b),
+            SUB | SUBI => alu::sub(a, b),
+            XOR | XORI => alu::xor(a, b),
+            OR | ORI => alu::or(a, b),
+            AND | ANDI => alu::and(a, b),
+            SHL | SHLI => alu::shl(a, b),
+            SHR | SHRI => alu::shr(a, b),
+            SGT | SGTI => alu::sgt(a, b),
+            SLT | SLTI => alu::slt(a, b),
+            SEQ | SEQI => alu::seq(a, b),
+            TAGEQ | TAGEQI => alu::tageq(a, b),
+            MUL | MULI => alu::mul(a, b),
+            MULH => alu::mulh(a, b),
+            MAX => alu::max(a, b),
+            MIN => alu::min(a, b),
+            EXTB | EXTBI => alu::extract_byte(a, b),
+            DIV => alu::div(a, b),
+            REM => alu::rem(a, b),
+            CONVERT => alu::convert(a, b),
+            _others => panic!("Invalid instruction in binary path: {label}"),
+        }
+        .with_context(|| format!("Issue executing binary instruction {label}"))?;
+        Ok(result)
+    }
+
+    fn execute_un_arimethic(label: &InstructionLabel, a: &Word) -> Result<AluResult>
+    {
+        use InstructionLabel::*;
+        let result = match label
+        {
+            NOT => alu::not(a),
+            CLZ => alu::clz(a),
+            NEG => alu::neg(a),
+            TAGOF => alu::tagof(a),
+            _others => panic!("Invalid isntruction in unary arimethic: {label}"),
+        }
+        .with_context(|| format!("Issue executing unary instruction {label}"))?;
+        Ok(result)
+    }
+
+    fn update_with_alu_result(&mut self, result: &AluResult, rd: Reg)
+    {
+        match result.1
+        {
+            crate::bvm_def::BvmFlags::Saturated(f) => self.status.sat = f,
+            crate::bvm_def::BvmFlags::ModularWrap(f) => self.status.wrap = f,
+            crate::bvm_def::BvmFlags::Null() => (),
+        }
+        self.write_gpr(result.0, rd);
+    }
+
+    pub fn step(&mut self) -> Result<()>
+    {
+        let token = self
+            .get_instruction()
+            .with_context(|| format!("Couldn't step function at PC:{}, got an invalid instruction", self.pc))?
+            .disassemble()
+            .with_context(|| format!("Couldn't disassemble instruction at PC:{}", self.pc))?;
+
+        let label = &token.label;
+        match token.operands
+        {
+            Operands::RType4 { rd, rs1, rs2, rs3 } =>
+            {
+                let a = self.read_gpr(rs1);
+                let b = self.read_gpr(rs2);
+                let c = self.read_gpr(rs3);
+
+                let result =
+                    BvmState::execute_tri_arimethic(label, &a, &b, &c).context("Issue with trinary instruction")?;
+                self.update_with_alu_result(&result, rd);
+            }
+            Operands::RType3 { rd, rs1, rs2 } =>
+            {
+                let a = self.read_gpr(rs1);
+                let b = self.read_gpr(rs2);
+
+                let result = BvmState::execute_bi_arimethic(label, &a, &b).context("Issue with binary instruction")?;
+                self.update_with_alu_result(&result, rd);
+            }
+            Operands::RType2 { rd, rs1 } =>
+            {
+                let a = self.read_gpr(rs1);
+                let result = BvmState::execute_un_arimethic(label, &a).context("Issue with unary instruction")?;
+                self.update_with_alu_result(&result, rd);
+            }
+            Operands::IType3 { rd, rs1, imm } =>
+            {
+                let a = self.read_gpr(rs1);
+                let b = imm.to_word();
+
+                let result = BvmState::execute_bi_arimethic(label, &a, &b).context("Issue with binary instruction")?;
+                self.update_with_alu_result(&result, rd);
+            }
+            Operands::IType2 { rd, imm } =>
+            {
+                let a = imm.to_word();
+                self.pure_register_op(label, &a, rd).context("Issue with pure register op")?;
+            }
+            Operands::Stype0 => match label
+            {
+                InstructionLabel::HALT => bail!("HALTED"),
+                InstructionLabel::TRAP => todo!("traps not implemented"),
+                _others => panic!("not an SType!"),
+            },
+            Operands::QRtype1 { rs1 } =>
+            {
+                self.set_flag_with_reg(label, rs1).context("Issue writing to status registers");
+            }
+            Operands::Qtype1 { rd } =>
+            {
+                self.set_reg_with_flag(label, rd);
+            }
+            Operands::JIType1 { imm } => todo!(),
+            Operands::Jtype1 { rs1 } => todo!(),
+            Operands::JItype2 { rd, imm } => todo!(),
+            Operands::Jtype2 { rd, rs1 } => todo!(),
+            Operands::Btype2 { rs1, imm } => todo!(),
+            Operands::VRtype2 { rd, vs1 } => todo!(),
+            Operands::VMtype3 { vd, vs1, rs2 } => todo!(),
+            Operands::VMItype3 { vd, vs1, imm } => todo!(),
+            Operands::MIType3 { rd, vs1, imm } => todo!(),
+            Operands::MRType3 { rd, vs1, rs2 } => todo!(),
+            Operands::VMRType3 { vd, vs1, rs2 } => todo!(),
+            Operands::VMEMIType3 { vd, vs1, imm } => todo!(),
+            Operands::VRType4 { vd, vs1, rs2, rs3 } => todo!(),
+        }
+        self.pc += 1;
+        Ok(())
+    }
+
+    pub fn execute_code(&mut self, print_range: std::range::Range<usize>, trace_file_name: Option<&str>) -> Result<()>
+    {
+        let mut trace_buf = String::with_capacity(3600);
+        let trace_flag: bool = trace_file_name.is_some();
+
+        while self.pc < std::cmp::min(ROM_SIZE, self.highest_code_addr)
+        {
+            if trace_flag && print_range.contains(&self.pc)
+            {
+                self.print_status(&mut trace_buf)
+                    .with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
+            }
+            self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
+        }
+
+        if trace_flag && print_range.contains(&self.pc)
+        {
+            self.print_status(&mut trace_buf).with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
+        }
+
+        if let Some(trace_path) = trace_file_name
+        {
+            std::fs::write(trace_path, trace_buf)
+                .with_context(|| format!("Issue writing trace to path {trace_path}"))?;
+        }
+        Ok(())
+    }
+}

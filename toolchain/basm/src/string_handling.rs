@@ -8,7 +8,7 @@ use isa::ImmTypeLabel::{Q7_32, Q15_24, Q19_20, Q23_16, SPACKED, UPACKED};
 use isa::Operands::{JItype2, Jtype1, QRtype1};
 use isa::constants::{
     LONG_IMM_INSTRUCTIONS, MAX_OP_COUNT, SIGNED_FULL_RANGE, SIGNED_LONG_RANGE, SIGNED_SHORT_RANGE, UNSIGNED_FULL_RANGE,
-    UNSIGNED_LONG_RANGE, UNSIGNED_SHORT_RANGE, VALID_OP_COUNTS,
+    UNSIGNED_LONG_RANGE, UNSIGNED_SHORT_RANGE,
 };
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct};
 use isa::{InstructionGroup, Reg, VReg};
@@ -46,9 +46,6 @@ pub fn read_input(input_path: &str) -> Result<String>
 
 pub fn clean_input(source_str: &str) -> Result<Vec<ProcessingState>>
 {
-    //let mut source_string = std::fs::read_to_string(input_path)?;
-    //source_string.make_ascii_uppercase();
-
     let file_as_vec: Vec<ProcessingState> = source_str
         .lines()
         .map(|s| s.trim_ascii())
@@ -61,7 +58,7 @@ pub fn clean_input(source_str: &str) -> Result<Vec<ProcessingState>>
         .map(|(s, l)| (s.strip_suffix(';').unwrap_or(s).trim_ascii(), l))
         .filter(|(s, _l)| !(*s).is_empty() || !((*s).chars().all(char::is_whitespace)))
         .map(|(s, l)| SourceLine { line_num: l as u64, instruction: s.to_string() })
-        .map(|sl| ProcessingState::Unprocessed(sl))
+        .map(ProcessingState::Unprocessed)
         .collect();
 
     ensure!(!&file_as_vec.is_empty(), "File is empty or just comments!");
@@ -155,23 +152,10 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
         isa::ArgCount::Zero => match group
         {
             STYPE => TokenStruct { label, group, operands: Operands::Stype0 },
-            g @ RTYPE
-            | g @ VMITYPE
-            | g @ VMTYPE
-            | g @ ITYPE
-            | g @ VRTYPE
-            | g @ JITYPE
-            | g @ QRTYPE
-            | g @ MITYPE
-            | g @ MRTYPE
-            | g @ BTYPE
-            | g @ JTYPE
-            | g @ QTYPE =>
+            g =>
             {
                 unreachable!("No instruction of group '{g}' has zero arguments!");
             }
-            VMRType => todo!(),
-            VMEMIType => todo!(),
         },
         isa::ArgCount::One => match group
         {
@@ -195,17 +179,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
                 let rd = parse_register_r(operands[0])?;
                 TokenStruct { label: instruction_label, group: QTYPE, operands: Operands::RType1 { rd } }
             }
-            g @ VMRType
-            | g @ VMEMIType
-            | g @ ITYPE
-            | g @ VRTYPE
-            | g @ MITYPE
-            | g @ MRTYPE
-            | g @ STYPE
-            | g @ BTYPE
-            | g @ RTYPE
-            | g @ VMITYPE
-            | g @ VMTYPE =>
+            g =>
             {
                 unreachable!("No instruction of group '{g}' has one arguments!");
             }
@@ -250,15 +224,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
                 let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
                 TokenStruct { label, group, operands: Operands::VRtype2 { rd, vs1 } }
             }
-            g @ VMRType
-            | g @ VMEMIType
-            | g @ VMITYPE
-            | g @ VMTYPE
-            | g @ QRTYPE
-            | g @ MITYPE
-            | g @ MRTYPE
-            | g @ STYPE
-            | g @ QTYPE =>
+            g =>
             {
                 unreachable!("No instruction of group '{g}' has two arguments!");
             }
@@ -344,19 +310,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
                 let rs3 = parse_register_r(operands[3]).context("Could not parse rs3")?;
                 TokenStruct { label, group, operands: Operands::VRType4 { vd, vs1, rs2, rs3 } }
             }
-            g @ VMITYPE
-            | g @ VMTYPE
-            | g @ ITYPE
-            | g @ JITYPE
-            | g @ QRTYPE
-            | g @ MITYPE
-            | g @ MRTYPE
-            | g @ STYPE
-            | g @ BTYPE
-            | g @ JTYPE
-            | g @ QTYPE
-            | g @ VMRType
-            | g @ VMEMIType =>
+            g =>
             {
                 unreachable!("No instruction of group '{g}' has four arguments!");
             }

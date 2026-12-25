@@ -212,20 +212,7 @@ impl Word
             Zero => match group
             {
                 STYPE => TokenStruct { label, group, operands: Operands::Stype0 },
-                g @ RTYPE
-                | g @ VMITYPE
-                | g @ VMTYPE
-                | g @ ITYPE
-                | g @ VRTYPE
-                | g @ JITYPE
-                | g @ QRTYPE
-                | g @ MITYPE
-                | g @ MRTYPE
-                | g @ BTYPE
-                | g @ JTYPE
-                | g @ QTYPE
-                | g @ VMRType
-                | g @ VMEMIType =>
+                g =>
                 {
                     unreachable!("No instruction of group '{g}' has zero arguments!");
                 }
@@ -250,19 +237,9 @@ impl Word
                 QTYPE =>
                 {
                     let rd = self.get_rd();
-                    TokenStruct { label, group, operands: Operands::RType1 { rd } }
+                    TokenStruct { label, group, operands: Operands::Qtype1 { rd } }
                 }
-                g @ ITYPE
-                | g @ VRTYPE
-                | g @ MITYPE
-                | g @ MRTYPE
-                | g @ STYPE
-                | g @ BTYPE
-                | g @ RTYPE
-                | g @ VMITYPE
-                | g @ VMTYPE
-                | g @ VMRType
-                | g @ VMEMIType =>
+                g =>
                 {
                     unreachable!("No instruction of group '{g}' has one arguments!");
                 }
@@ -305,15 +282,7 @@ impl Word
                     let vs1 = self.get_vs1();
                     TokenStruct { label, group, operands: Operands::VRtype2 { rd, vs1 } }
                 }
-                g @ VMITYPE
-                | g @ VMTYPE
-                | g @ QRTYPE
-                | g @ MITYPE
-                | g @ MRTYPE
-                | g @ STYPE
-                | g @ QTYPE
-                | g @ VMRType
-                | g @ VMEMIType =>
+                g =>
                 {
                     unreachable!("No instruction of group '{g}' has two arguments!");
                 }
@@ -376,7 +345,7 @@ impl Word
                     let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
                     TokenStruct { label, group, operands: Operands::VMEMIType3 { vd, vs1, imm } }
                 }
-                g @ JITYPE | g @ VRTYPE | g @ QRTYPE | g @ STYPE | g @ BTYPE | g @ JTYPE | g @ QTYPE =>
+                g =>
                 {
                     unreachable!("No instruction of group '{g}' has three arguments!");
                 }
@@ -391,20 +360,7 @@ impl Word
                     let rs3 = self.get_rs3();
                     TokenStruct { label, group, operands: Operands::RType4 { rd, rs1, rs2, rs3 } }
                 }
-                g @ VMITYPE
-                | g @ VMTYPE
-                | g @ ITYPE
-                | g @ VRTYPE
-                | g @ JITYPE
-                | g @ QRTYPE
-                | g @ MITYPE
-                | g @ MRTYPE
-                | g @ STYPE
-                | g @ BTYPE
-                | g @ JTYPE
-                | g @ QTYPE
-                | g @ VMRType
-                | g @ VMEMIType =>
+                g =>
                 {
                     unreachable!("No instruction of group '{g}' has four arguments!");
                 }
@@ -610,7 +566,7 @@ impl Word
 
     pub fn construct_vmi_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, imm: Imm) -> Word
     {
-        assert_eq!(op.group(), InstructionGroup::VMTYPE);
+        assert_eq!(op.group(), InstructionGroup::VMITYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
         ret.set_vd(vd);

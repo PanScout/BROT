@@ -1,7 +1,6 @@
-use std::cmp::min;
-
 use arbitrary_int::u5;
 use isa::{
+    Reg,
     constants::*,
     types::{TypeLabel, Word},
 };
@@ -32,20 +31,20 @@ pub struct BvmState
     gpr: [Word; NUM_OF_GPR],
     viewr: [(Word, Word); 16],
     mem: Vec<Word>,
-    highest_code_addr: usize,
+    pub(crate) highest_code_addr: usize,
 }
 
 impl BvmState
 {
-    pub fn write_gpr(&mut self, val: Word, idx: u5)
+    pub fn write_gpr(&mut self, val: Word, idx: Reg)
     {
-        self.gpr[idx.value() as usize] = val;
+        self.gpr[idx.0.value() as usize] = val;
     }
 
     #[must_use]
-    pub fn read_gpr(&self, idx: u5) -> Word
+    pub fn read_gpr(&self, idx: Reg) -> Word
     {
-        self.gpr[idx.value() as usize]
+        self.gpr[idx.0.value() as usize]
     }
 
     pub fn get_instruction(&self) -> Result<Word>
@@ -81,64 +80,6 @@ impl BvmState
         for (i, w) in code.into_iter().enumerate()
         {
             self.mem[i] = w;
-        }
-        Ok(())
-    }
-    pub fn step(&mut self) -> Result<()>
-    {
-        use crate::emulate::*;
-        use isa::types::labels::InstructionGroup::*;
-        let token = self
-            .get_instruction()
-            .with_context(|| format!("Couldn't step function at PC:{}, got an invalid instruction", self.pc))?
-            .disassemble()
-            .with_context(|| format!("Couldn't disassemble instruction at PC:{}", self.pc))?;
-
-        match token.group
-        {
-            RTYPE => self.process_r_type(&token)?,
-            ITYPE => self.process_i_type(&token)?,
-            VRTYPE => self.process_vr_type(&token)?,
-            VITYPE => self.process_vi_type(&token)?,
-            STYPE => todo!(),
-            BTYPE => todo!(),
-            UTYPE => todo!(),
-            JTYPE => todo!(),
-            CTYPE => todo!(),
-            LTYPE => todo!(),
-            PTYPE => todo!(),
-            QTYPE => todo!(),
-            MITYPE => todo!(),
-            MRTYPE => todo!(),
-        }
-        self.pc += 1;
-        Ok(())
-    }
-
-    pub fn execute_code(&mut self, print_range: std::range::Range<usize>, trace_file_name: Option<&str>) -> Result<()>
-    {
-        let mut trace_buf = String::with_capacity(3600);
-        let trace_flag: bool = trace_file_name.is_some();
-
-        while self.pc < min(ROM_SIZE, self.highest_code_addr)
-        {
-            if trace_flag && print_range.contains(&self.pc)
-            {
-                self.print_status(&mut trace_buf)
-                    .with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
-            }
-            self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
-        }
-
-        if trace_flag && print_range.contains(&self.pc)
-        {
-            self.print_status(&mut trace_buf).with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
-        }
-
-        if let Some(trace_path) = trace_file_name
-        {
-            std::fs::write(trace_path, trace_buf)
-                .with_context(|| format!("Issue writing trace to path {trace_path}"))?;
         }
         Ok(())
     }
@@ -210,7 +151,7 @@ impl BvmState
         writeln!(trace_string, "{BORDER}")?;
         for i in 0..=MAX_GPR_INDEX
         {
-            let w = self.read_gpr(u5::new(u8::try_from(i)?));
+            let w = self.read_gpr(Reg(u5::new(u8::try_from(i)?)));
             let raw = u64::from(w.get_data()) & MASK_40;
             writeln!(
                 trace_string,

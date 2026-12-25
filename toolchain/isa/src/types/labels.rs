@@ -270,6 +270,7 @@ pub enum InstructionLabel
     SHLI,
     SEQI,
     SLTI,
+    SGTI,
     TAGEQI, //Tag equal immediate //TODO
     LI,
     LUI,
@@ -443,7 +444,7 @@ impl InstructionLabel
             | TAGEQ => (Three, RTYPE),
 
             //Format is RD, RS1, Imm
-            ADDI | SUBI | MULI | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | TAGEQI => (Three, ITYPE),
+            ADDI | SUBI | MULI | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | SGTI | TAGEQI => (Three, ITYPE),
             CONVERT | EXTBI => (Three, ITYPE),
             //Format is VD, VS1, RS1
             VMINT_B | VMINT_E | VMINT_S => (Three, VMTYPE),

@@ -11,6 +11,8 @@ use isa::{
 use std::{env, range::Range};
 mod parser;
 
+use bvm::bvm_def::*;
+
 const HELP_MESSAGE: &str = r"brot - Toolchain for the BROT ISA. Includes assembler and emulator.
 
 Usage:
@@ -106,7 +108,7 @@ fn read_bvm_hex_to_strings(input: &str) -> Result<Vec<Word>>
 
 fn run_bvm(word_vector: Vec<Word>, pc_range: Range<usize>, trace_file_name: Option<&str>) -> Result<()>
 {
-    let mut vm: bvm::BvmState = bvm::BvmState::default();
+    let mut vm = bvm::bvm_def::BvmState::default();
     vm.insert_code(word_vector).context("Could not insert code")?;
     vm.execute_code(pc_range, trace_file_name)?;
     Ok(())

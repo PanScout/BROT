@@ -1,12 +1,13 @@
 use arbitrary_int::{i40, traits::Integer, u40};
 
-use isa::types::TypeLabel::*;
+use isa::{TypeLabel, Word, types::TypeLabel::*};
 use test_case::test_case;
 
 use super::*;
-use crate::BvmFlags::Saturated;
-use crate::{alu::shl, emulate::alu::*};
+use crate::bvm_def::*;
+use crate::emulate::alu::*;
 
+use isa::constants::*;
 use isa::utils::*;
 
 const SIGNED_MAX: i64 = *SIGNED_FULL_RANGE.end();
@@ -232,8 +233,8 @@ fn test_mul_8_flags(l: TypeLabel, a: u64, b: u64) -> BvmFlags
 #[test_case(UINT, u40::MAX.value(), 2, 1 => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "mac saturates on mul max times two")]
 #[test_case(UINT, 2, u40::MAX.value(), 1 => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "mac saturates on mul two times max")]
 #[test_case(UINT, 2, 2, u40::MAX.value() => (w(UINT, u40::MAX.value()), BvmFlags::Saturated(true)); "mac saturates on add")]
-#[test_case(Q23_16, float_to_fixed(-2.5f64, 16), float_to_fixed(2.5f64, 16), float_to_fixed(2.5f64, 16)  => (w(Q23_16, float_to_fixed(-3.75, 16)), Saturated(false)) ; "fp mac neg times pos plus pos")]
-#[test_case(Q23_16, float_to_fixed(-2.5f64, 16), float_to_fixed(-2.5f64, 16), float_to_fixed(2.5f64, 16)  => (w(Q23_16, float_to_fixed(8.75, 16)), Saturated(false)) ; "fp mac neg times neg plus pos")]
+#[test_case(Q23_16, float_to_fixed(-2.5f64, 16), float_to_fixed(2.5f64, 16), float_to_fixed(2.5f64, 16)  => (w(Q23_16, float_to_fixed(-3.75, 16)), BvmFlags::Saturated(false)) ; "fp mac neg times pos plus pos")]
+#[test_case(Q23_16, float_to_fixed(-2.5f64, 16), float_to_fixed(-2.5f64, 16), float_to_fixed(2.5f64, 16)  => (w(Q23_16, float_to_fixed(8.75, 16)), BvmFlags::Saturated(false)) ; "fp mac neg times neg plus pos")]
 fn test_mac(l: TypeLabel, a: u64, b: u64, c: u64) -> AluResult
 {
     let a = &w(l, a);

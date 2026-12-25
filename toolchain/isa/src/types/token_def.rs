@@ -38,6 +38,7 @@ impl Imm
         }
     }
 
+    //TODO This is a sign extension bug
     pub fn to_u40(&self) -> u40
     {
         if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.datatype)
@@ -48,8 +49,29 @@ impl Imm
         {
             match self.imm_val
             {
-                ImmVal::Short(uint) => u40::new(uint.value() as u64),
-                ImmVal::Long(uint) => u40::new(uint.value() as u64),
+                ImmVal::Short(uint) =>
+                {
+                    if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.datatype)
+                    {
+                        u40::masked_new(self.sext_to_i40().value())
+                    }
+                    else
+                    {
+                        u40::new(uint.value() as u64)
+                    }
+                }
+
+                ImmVal::Long(uint) =>
+                {
+                    if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.datatype)
+                    {
+                        u40::masked_new(self.sext_to_i40().value())
+                    }
+                    else
+                    {
+                        u40::new(uint.value() as u64)
+                    }
+                }
                 ImmVal::Full(uint) => u40::new(uint.value()),
             }
         }
@@ -92,10 +114,6 @@ pub enum Operands
     {
         rd: Reg,
         imm: Imm,
-    },
-    RType1
-    {
-        rd: Reg,
     },
     Stype0,
     JIType1
@@ -178,15 +196,6 @@ pub enum Operands
         rs3: Reg,
     },
 }
-
-//impl Operands
-//{
-//    pub fn ops_to_tuple(&self) ->
-//    {
-//        match self
-//
-//    }
-//}
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TokenStruct
