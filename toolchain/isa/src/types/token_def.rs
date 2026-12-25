@@ -1,5 +1,8 @@
 use super::*;
-
+#[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq)]
+pub struct Reg(pub u5);
+#[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq)]
+pub struct VReg(pub u5);
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum EncodingType
 {
@@ -63,36 +66,36 @@ pub enum Operands
 {
     RType4
     {
-        rd: u5,
-        rs1: u5,
-        rs2: u5,
-        rs3: u5,
+        rd: Reg,
+        rs1: Reg,
+        rs2: Reg,
+        rs3: Reg,
     },
     RType3
     {
-        rd: u5,
-        rs1: u5,
-        rs2: u5,
+        rd: Reg,
+        rs1: Reg,
+        rs2: Reg,
     },
     RType2
     {
-        rd: u5,
-        rs1: u5,
+        rd: Reg,
+        rs1: Reg,
     },
     IType3
     {
-        rd: u5,
-        rs1: u5,
+        rd: Reg,
+        rs1: Reg,
         imm: Imm,
     },
     IType2
     {
-        rd: u5,
+        rd: Reg,
         imm: Imm,
     },
     RType1
     {
-        rd: u5,
+        rd: Reg,
     },
     Stype0,
     JIType1
@@ -101,61 +104,89 @@ pub enum Operands
     },
     Jtype1
     {
-        rs1: u5,
+        rs1: Reg,
     },
     JItype2
     {
-        rd: u5,
+        rd: Reg,
         imm: Imm,
     },
     Jtype2
     {
-        rd: u5,
-        rs1: u5,
+        rd: Reg,
+        rs1: Reg,
     },
     Btype2
     {
-        rs1: u5,
+        rs1: Reg,
         imm: Imm,
     },
     Qtype1
     {
-        rd: u5,
+        rd: Reg,
     },
     QRtype1
     {
-        rs1: u5,
+        rs1: Reg,
     },
     VRtype2
     {
-        rd: u5,
-        vs1: u5,
+        rd: Reg,
+        vs1: VReg,
     },
     VMtype3
     {
-        vd: u5,
-        vs1: u5,
-        vs2: u5,
+        vd: VReg,
+        vs1: VReg,
+        rs2: Reg,
     },
     VMItype3
     {
-        vd: u5,
-        vs1: u5,
+        vd: VReg,
+        vs1: VReg,
         imm: Imm,
     },
     MIType3
     {
-        rd: u5,
-        rs1: u5,
+        rd: Reg,
+        vs1: VReg,
         imm: Imm,
     },
     MRType3
     {
-        rd: u5,
-        rs1: u5,
-        vs2: u5,
+        rd: Reg,
+        vs1: VReg,
+        rs2: Reg,
+    },
+    VMRType3
+    {
+        vd: VReg,
+        vs1: VReg,
+        rs2: Reg,
+    },
+    VMEMIType3
+    {
+        vd: VReg,
+        vs1: VReg,
+        imm: Imm,
+    },
+    VRType4
+    {
+        vd: VReg,
+        vs1: VReg,
+        rs2: Reg,
+        rs3: Reg,
     },
 }
+
+//impl Operands
+//{
+//    pub fn ops_to_tuple(&self) ->
+//    {
+//        match self
+//
+//    }
+//}
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TokenStruct

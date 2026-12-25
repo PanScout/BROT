@@ -52,48 +52,94 @@ impl Word
         self.data
     }
 
-    fn set_rd(&mut self, index: u5)
+    fn set_rd(&mut self, index: Reg)
     {
         assert_eq!(extract_bits(self.data, RD_FIELD), ZERO);
-        self.data = insert_bits(self.data, index.value() as u64, RD_FIELD);
+        self.data = insert_bits(self.data, index.0.value() as u64, RD_FIELD);
     }
 
-    fn set_rs1(&mut self, index: u5)
+    fn set_vd(&mut self, index: VReg)
+    {
+        assert_eq!(extract_bits(self.data, RD_FIELD), ZERO);
+        self.data = insert_bits(self.data, index.0.value() as u64, RD_FIELD);
+    }
+
+    fn set_rs1(&mut self, index: Reg)
     {
         assert_eq!(extract_bits(self.data, RS1_FIELD), ZERO);
-        self.data = insert_bits(self.data, index.value() as u64, RS1_FIELD);
+        self.data = insert_bits(self.data, index.0.value() as u64, RS1_FIELD);
     }
 
-    fn set_rs2(&mut self, index: u5)
+    fn set_vs1(&mut self, index: VReg)
+    {
+        assert_eq!(extract_bits(self.data, RS1_FIELD), ZERO);
+        self.data = insert_bits(self.data, index.0.value() as u64, RS1_FIELD);
+    }
+
+    fn set_rs2(&mut self, index: Reg)
     {
         assert_eq!(extract_bits(self.data, RS2_FIELD), ZERO);
-        self.data = insert_bits(self.data, index.value() as u64, RS2_FIELD);
+        self.data = insert_bits(self.data, index.0.value() as u64, RS2_FIELD);
     }
 
-    fn set_rs3(&mut self, index: u5)
+    fn set_vs2(&mut self, index: VReg)
+    {
+        assert_eq!(extract_bits(self.data, RS2_FIELD), ZERO);
+        self.data = insert_bits(self.data, index.0.value() as u64, RS2_FIELD);
+    }
+
+    fn set_rs3(&mut self, index: Reg)
     {
         assert_eq!(extract_bits(self.data, RS3_FIELD), ZERO);
-        self.data = insert_bits(self.data, index.value() as u64, RS3_FIELD);
+        self.data = insert_bits(self.data, index.0.value() as u64, RS3_FIELD);
     }
 
-    fn get_rd(&self) -> u5
+    fn set_vs3(&mut self, index: VReg)
     {
-        u5::new(extract_bits(self.data, RD_FIELD).value() as u8)
+        assert_eq!(extract_bits(self.data, RS3_FIELD), ZERO);
+        self.data = insert_bits(self.data, index.0.value() as u64, RS3_FIELD);
     }
 
-    fn get_rs1(&self) -> u5
+    fn get_rd(&self) -> Reg
     {
-        u5::new(extract_bits(self.data, RS1_FIELD).value() as u8)
+        Reg(u5::new(extract_bits(self.data, RD_FIELD).value() as u8))
     }
 
-    fn get_rs2(&self) -> u5
+    fn get_vd(&self) -> VReg
     {
-        u5::new(extract_bits(self.data, RS2_FIELD).value() as u8)
+        VReg(u5::new(extract_bits(self.data, RD_FIELD).value() as u8))
     }
-    fn get_rs3(&self) -> u5
+
+    fn get_rs1(&self) -> Reg
     {
-        u5::new(extract_bits(self.data, RS3_FIELD).value() as u8)
+        Reg(u5::new(extract_bits(self.data, RS1_FIELD).value() as u8))
     }
+
+    fn get_vs1(&self) -> VReg
+    {
+        VReg(u5::new(extract_bits(self.data, RS1_FIELD).value() as u8))
+    }
+
+    fn get_rs2(&self) -> Reg
+    {
+        Reg(u5::new(extract_bits(self.data, RS2_FIELD).value() as u8))
+    }
+
+    fn get_vs2(&self) -> VReg
+    {
+        VReg(u5::new(extract_bits(self.data, RS2_FIELD).value() as u8))
+    }
+
+    fn get_rs3(&self) -> Reg
+    {
+        Reg(u5::new(extract_bits(self.data, RS3_FIELD).value() as u8))
+    }
+
+    fn get_vs3(&self) -> VReg
+    {
+        VReg(u5::new(extract_bits(self.data, RS3_FIELD).value() as u8))
+    }
+
     pub fn get_convert_target_label(self) -> Result<TypeLabel>
     {
         let target_type = extract_bits(self.data, CONVERT_TARGET_TYPE_FIELD);
@@ -177,7 +223,9 @@ impl Word
                 | g @ MRTYPE
                 | g @ BTYPE
                 | g @ JTYPE
-                | g @ QTYPE =>
+                | g @ QTYPE
+                | g @ VMRType
+                | g @ VMEMIType =>
                 {
                     unreachable!("No instruction of group '{g}' has zero arguments!");
                 }
@@ -191,17 +239,17 @@ impl Word
                 }
                 JTYPE =>
                 {
-                    let rs1: u5 = self.get_rs1();
+                    let rs1 = self.get_rs1();
                     TokenStruct { label, group: JTYPE, operands: Operands::Jtype1 { rs1 } }
                 }
                 QRTYPE =>
                 {
-                    let rs1: u5 = self.get_rs1();
+                    let rs1 = self.get_rs1();
                     TokenStruct { label, group, operands: Operands::QRtype1 { rs1 } }
                 }
                 QTYPE =>
                 {
-                    let rd: u5 = self.get_rd();
+                    let rd = self.get_rd();
                     TokenStruct { label, group, operands: Operands::RType1 { rd } }
                 }
                 g @ ITYPE
@@ -212,7 +260,9 @@ impl Word
                 | g @ BTYPE
                 | g @ RTYPE
                 | g @ VMITYPE
-                | g @ VMTYPE =>
+                | g @ VMTYPE
+                | g @ VMRType
+                | g @ VMEMIType =>
                 {
                     unreachable!("No instruction of group '{g}' has one arguments!");
                 }
@@ -221,41 +271,49 @@ impl Word
             {
                 RTYPE =>
                 {
-                    let rd: u5 = self.get_rd();
-                    let rs1: u5 = self.get_rs1();
+                    let rd = self.get_rd();
+                    let rs1 = self.get_rs1();
                     TokenStruct { label, group, operands: Operands::RType2 { rd, rs1 } }
                 }
                 ITYPE =>
                 {
-                    let rd: u5 = self.get_rd();
+                    let rd = self.get_rd();
                     let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
                     TokenStruct { label, group, operands: Operands::IType2 { rd, imm } }
                 }
                 JITYPE =>
                 {
-                    let rd: u5 = self.get_rd();
+                    let rd = self.get_rd();
                     let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
                     TokenStruct { label, group, operands: Operands::JItype2 { rd, imm } }
                 }
                 JTYPE =>
                 {
-                    let rd: u5 = self.get_rd();
-                    let rs1: u5 = self.get_rs1();
+                    let rd = self.get_rd();
+                    let rs1 = self.get_rs1();
                     TokenStruct { label, group, operands: Operands::Jtype2 { rd, rs1 } }
                 }
                 BTYPE =>
                 {
-                    let rs1: u5 = self.get_rs1();
+                    let rs1 = self.get_rs1();
                     let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
                     TokenStruct { label, group, operands: Operands::Btype2 { rs1, imm } }
                 }
                 VRTYPE =>
                 {
-                    let rd: u5 = self.get_rd();
-                    let vs1: u5 = self.get_rs1();
+                    let rd = self.get_rd();
+                    let vs1 = self.get_vs1();
                     TokenStruct { label, group, operands: Operands::VRtype2 { rd, vs1 } }
                 }
-                g @ VMITYPE | g @ VMTYPE | g @ QRTYPE | g @ MITYPE | g @ MRTYPE | g @ STYPE | g @ QTYPE =>
+                g @ VMITYPE
+                | g @ VMTYPE
+                | g @ QRTYPE
+                | g @ MITYPE
+                | g @ MRTYPE
+                | g @ STYPE
+                | g @ QTYPE
+                | g @ VMRType
+                | g @ VMEMIType =>
                 {
                     unreachable!("No instruction of group '{g}' has two arguments!");
                 }
@@ -264,46 +322,59 @@ impl Word
             {
                 RTYPE =>
                 {
-                    let rd: u5 = self.get_rd();
-                    let rs1: u5 = self.get_rs1();
-                    let rs2: u5 = self.get_rs2();
+                    let rd = self.get_rd();
+                    let rs1 = self.get_rs1();
+                    let rs2 = self.get_rs2();
                     TokenStruct { label, group, operands: Operands::RType3 { rd, rs1, rs2 } }
                 }
                 ITYPE =>
                 {
-                    let rd: u5 = self.get_rd();
-                    let rs1: u5 = self.get_rs1();
+                    let rd = self.get_rd();
+                    let rs1 = self.get_rs1();
                     let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
                     TokenStruct { label, group, operands: Operands::IType3 { rd, rs1, imm } }
                 }
                 VMTYPE =>
                 {
-                    let vd: u5 = self.get_rd();
-                    let vs1: u5 = self.get_rs1();
-                    let vs2: u5 = self.get_rs3();
-                    TokenStruct { label, group, operands: Operands::VMtype3 { vd, vs1, vs2 } }
+                    let vd = self.get_vd();
+                    let vs1 = self.get_vs1();
+                    let rs2 = self.get_rs2();
+                    TokenStruct { label, group, operands: Operands::VMtype3 { vd, vs1, rs2 } }
                 }
                 VMITYPE =>
                 {
-                    let vd: u5 = self.get_rd();
-                    let vs1: u5 = self.get_rs1();
+                    let vd = self.get_vd();
+                    let vs1 = self.get_vs1();
                     let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
                     TokenStruct { label, group, operands: Operands::VMItype3 { vd, vs1, imm } }
                 }
                 MITYPE =>
                 {
-                    let rd: u5 = self.get_rd();
-                    let rs1: u5 = self.get_rs1();
+                    let rd = self.get_rd();
+                    let vs1 = self.get_vs1();
                     let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
-
-                    TokenStruct { label, group, operands: Operands::MIType3 { rd, rs1, imm } }
+                    TokenStruct { label, group, operands: Operands::MIType3 { rd, vs1, imm } }
                 }
                 MRTYPE =>
                 {
-                    let rd: u5 = self.get_rd();
-                    let rs1: u5 = self.get_rs1();
-                    let vs2: u5 = self.get_rs2();
-                    TokenStruct { label, group, operands: Operands::MRType3 { rd, rs1, vs2 } }
+                    let rd = self.get_rd();
+                    let vs1 = self.get_vs1();
+                    let rs2 = self.get_rs2();
+                    TokenStruct { label, group, operands: Operands::MRType3 { rd, vs1, rs2 } }
+                }
+                VMRType =>
+                {
+                    let vd = self.get_vd();
+                    let vs1 = self.get_vs1();
+                    let rs2 = self.get_rs2();
+                    TokenStruct { label, group, operands: Operands::VMRType3 { vd, vs1, rs2 } }
+                }
+                VMEMIType =>
+                {
+                    let vd = self.get_vd();
+                    let vs1 = self.get_vs1();
+                    let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
+                    TokenStruct { label, group, operands: Operands::VMEMIType3 { vd, vs1, imm } }
                 }
                 g @ JITYPE | g @ VRTYPE | g @ QRTYPE | g @ STYPE | g @ BTYPE | g @ JTYPE | g @ QTYPE =>
                 {
@@ -314,10 +385,10 @@ impl Word
             {
                 RTYPE =>
                 {
-                    let rd: u5 = self.get_rd();
-                    let rs1: u5 = self.get_rs1();
-                    let rs2: u5 = self.get_rs2();
-                    let rs3: u5 = self.get_rs3();
+                    let rd = self.get_rd();
+                    let rs1 = self.get_rs1();
+                    let rs2 = self.get_rs2();
+                    let rs3 = self.get_rs3();
                     TokenStruct { label, group, operands: Operands::RType4 { rd, rs1, rs2, rs3 } }
                 }
                 g @ VMITYPE
@@ -331,7 +402,9 @@ impl Word
                 | g @ STYPE
                 | g @ BTYPE
                 | g @ JTYPE
-                | g @ QTYPE =>
+                | g @ QTYPE
+                | g @ VMRType
+                | g @ VMEMIType =>
                 {
                     unreachable!("No instruction of group '{g}' has four arguments!");
                 }
@@ -381,7 +454,7 @@ impl Word
         self.data = insert_bits(self.data, op_bin, OPCODE_FIELD);
     }
 
-    pub fn construct_rtype_4(op: InstructionLabel, rd: u5, rs1: u5, rs2: u5, rs3: u5) -> Word
+    pub fn construct_rtype_4(op: InstructionLabel, rd: Reg, rs1: Reg, rs2: Reg, rs3: Reg) -> Word
     {
         assert_eq!(op.group(), RTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -393,7 +466,7 @@ impl Word
         ret
     }
 
-    pub fn construct_rtype_3(op: InstructionLabel, rd: u5, rs1: u5, rs2: u5) -> Word
+    pub fn construct_rtype_3(op: InstructionLabel, rd: Reg, rs1: Reg, rs2: Reg) -> Word
     {
         assert_eq!(op.group(), RTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -404,7 +477,7 @@ impl Word
         ret
     }
 
-    pub fn construct_rtype_2(op: InstructionLabel, rd: u5, rs1: u5) -> Word
+    pub fn construct_rtype_2(op: InstructionLabel, rd: Reg, rs1: Reg) -> Word
     {
         assert_eq!(op.group(), RTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -415,7 +488,7 @@ impl Word
         ret
     }
 
-    pub fn construct_rtype_1(op: InstructionLabel, rd: u5) -> Word
+    pub fn construct_rtype_1(op: InstructionLabel, rd: Reg) -> Word
     {
         assert_eq!(op.group(), RTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -424,7 +497,7 @@ impl Word
         ret
     }
 
-    pub fn construct_itype_3(op: InstructionLabel, rd: u5, rs1: u5, imm: Imm) -> Word
+    pub fn construct_itype_3(op: InstructionLabel, rd: Reg, rs1: Reg, imm: Imm) -> Word
     {
         assert_eq!(op.group(), ITYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -435,7 +508,7 @@ impl Word
         ret
     }
 
-    pub fn construct_itype_2(op: InstructionLabel, rd: u5, imm: Imm) -> Word
+    pub fn construct_itype_2(op: InstructionLabel, rd: Reg, imm: Imm) -> Word
     {
         assert_eq!(op.group(), ITYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -461,7 +534,7 @@ impl Word
         ret
     }
 
-    pub fn construct_jtype_1(op: InstructionLabel, rs1: u5) -> Word
+    pub fn construct_jtype_1(op: InstructionLabel, rs1: Reg) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::JTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -470,7 +543,7 @@ impl Word
         ret
     }
 
-    pub fn construct_jitype_2(op: InstructionLabel, rd: u5, imm: Imm) -> Word
+    pub fn construct_jitype_2(op: InstructionLabel, rd: Reg, imm: Imm) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::JITYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -479,7 +552,7 @@ impl Word
         ret.set_imm(imm);
         ret
     }
-    pub fn construct_jtype_2(op: InstructionLabel, rd: u5, rs1: u5) -> Word
+    pub fn construct_jtype_2(op: InstructionLabel, rd: Reg, rs1: Reg) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::JTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -489,7 +562,7 @@ impl Word
         ret
     }
 
-    pub fn construct_btype_2(op: InstructionLabel, rs1: u5, imm: Imm) -> Word
+    pub fn construct_btype_2(op: InstructionLabel, rs1: Reg, imm: Imm) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::BTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -499,7 +572,7 @@ impl Word
         ret
     }
 
-    pub fn construct_qtype_1(op: InstructionLabel, rd: u5) -> Word
+    pub fn construct_qtype_1(op: InstructionLabel, rd: Reg) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::QTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -507,7 +580,7 @@ impl Word
         ret.set_rd(rd);
         ret
     }
-    pub fn construct_qrtype_1(op: InstructionLabel, rs1: u5) -> Word
+    pub fn construct_qrtype_1(op: InstructionLabel, rs1: Reg) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::QRTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
@@ -515,55 +588,89 @@ impl Word
         ret.set_rs1(rs1);
         ret
     }
-    pub fn construct_vr_type_2(op: InstructionLabel, rd: u5, vs1: u5) -> Word
+    pub fn construct_vr_type_2(op: InstructionLabel, rd: Reg, vs1: VReg) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::VRTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
         ret.set_rd(rd);
-        ret.set_rs1(vs1);
+        ret.set_vs1(vs1);
         ret
     }
-    pub fn construct_vm_type_3(op: InstructionLabel, vd: u5, vs1: u5, vs2: u5) -> Word
+    pub fn construct_vm_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, rs2: Reg) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::VMTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
-        ret.set_rd(vd);
-        ret.set_rs1(vs1);
-        ret.set_rs2(vs2);
+        ret.set_vd(vd);
+        ret.set_vs1(vs1);
+        ret.set_rs2(rs2);
         ret
     }
 
-    pub fn construct_vmi_type_3(op: InstructionLabel, vd: u5, vs1: u5, imm: Imm) -> Word
+    pub fn construct_vmi_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, imm: Imm) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::VMTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
-        ret.set_rd(vd);
-        ret.set_rs1(vs1);
+        ret.set_vd(vd);
+        ret.set_vs1(vs1);
         ret.set_imm(imm);
         ret
     }
-    pub fn construct_mi_type_3(op: InstructionLabel, rd: u5, rs1: u5, imm: Imm) -> Word
+    pub fn construct_mi_type_3(op: InstructionLabel, rd: Reg, vs1: VReg, imm: Imm) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::MITYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
         ret.set_rd(rd);
-        ret.set_rs1(rs1);
+        ret.set_vs1(vs1);
         ret.set_imm(imm);
         ret
     }
 
-    pub fn construct_mr_type_3(op: InstructionLabel, rd: u5, rs1: u5, vs2: u5) -> Word
+    pub fn construct_mr_type_3(op: InstructionLabel, rd: Reg, vs1: VReg, rs2: Reg) -> Word
     {
         assert_eq!(op.group(), InstructionGroup::MRTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
         ret.set_rd(rd);
-        ret.set_rs1(rs1);
-        ret.set_rs2(vs2);
+        ret.set_vs1(vs1);
+        ret.set_rs2(rs2);
+        ret
+    }
+
+    pub fn construct_vmr_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, rs2: Reg) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::VMRType);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_vd(vd);
+        ret.set_vs1(vs1);
+        ret.set_rs2(rs2);
+        ret
+    }
+
+    pub fn construct_vmemi_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, imm: Imm) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::VMEMIType);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_vd(vd);
+        ret.set_vs1(vs1);
+        ret.set_imm(imm);
+        ret
+    }
+
+    pub fn construct_vr_type_4(op: InstructionLabel, vd: VReg, vs1: VReg, rs2: Reg, rs3: Reg) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::VMRType);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_vd(vd);
+        ret.set_vs1(vs1);
+        ret.set_rs2(rs2);
+        ret.set_rs3(rs3);
         ret
     }
 
@@ -698,13 +805,13 @@ impl fmt::Debug for Word
 }
 
 #[derive(Debug, Clone)]
-pub struct WordAndComment
+pub struct WordPlusComment
 {
     pub word: Word,
     pub comment: Option<String>,
 }
 
-impl WordAndComment
+impl WordPlusComment
 {
     pub fn to_hex(&self, encoding: EncodingType) -> String
     {

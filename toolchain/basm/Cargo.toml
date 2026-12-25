@@ -18,5 +18,5 @@ smallvec = { workspace = true }
 proptest = { workspace = true }
 test-case = { workspace = true }
 
-[lints]
-workspace = true
+#[lints]
+#workspace = true

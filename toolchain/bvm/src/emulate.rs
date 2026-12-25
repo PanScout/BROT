@@ -34,7 +34,7 @@ impl BvmState
             | JASI | JASR | JR | HALT | TRAP | BT | XOR | OR | DIV | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL
             | MULH | MV | MAX | MIN | ADDI | SUBI | XORI | ORI | ANDI | SHRI | SHLI | SEQI | SLTI | LI | LUI | MULI
             | CONVERT | VMINT_B | VMINT_E | VMINT_S | REM | VBASE | VEND | VLEN | VMINT_BI | VMINT_EI | VMINT_SI
-            | LOADI | STOREI | LOAD | STORE =>
+            | READI | WRITEI | READ | WRITE =>
             {
                 bail!("Non-trinary instruction {} in trinary path", <&str>::from(label))
             }
@@ -81,10 +81,10 @@ impl BvmState
             VMINT_BI => todo!(),
             VMINT_EI => todo!(),
             VMINT_SI => todo!(),
-            LOADI => todo!(),
-            STOREI => todo!(),
-            LOAD => todo!(),
-            STORE => todo!(),
+            READI => todo!(),
+            WRITEI => todo!(),
+            READ => todo!(),
+            WRITE => todo!(),
             //Monsters
             SMOD => todo!(),
             SSAT => todo!(),
@@ -117,7 +117,7 @@ impl BvmState
             RESSAT => todo!(),
             ADD | SUB | MAX | MIN | MULI | XOR | OR | AND | SHL | SHR | SLT | SEQ | MUL | MULH | MAC | EXTB
             | INSRTB | ADDI | SUBI | DIV | XORI | SEQI | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN
-            | VMINT_BI | VMINT_EI | VMINT_SI | REM | LOADI | STOREI | LOAD | STORE | ORI | ANDI | SHRI | SHLI
+            | VMINT_BI | VMINT_EI | VMINT_SI | REM | READI | WRITEI | READ | WRITE | ORI | ANDI | SHRI | SHLI
             | SLTI | LI | LUI | CONVERT | SGT | TAGEQ | CLZ | SEL =>
             {
                 unreachable!("Not a unary operation")
@@ -165,7 +165,7 @@ impl BvmState
             }
             ADD | SUB | XOR | MULI | MAX | MIN | OR | AND | NOT | SHL | SHR | SLT | SEQ | NEG | MUL | MULH | MAC
             | MV | REM | EXTB | INSRTB | ADDI | SUBI | VMINT_B | VMINT_E | VMINT_S | VBASE | VEND | VLEN | VMINT_BI
-            | VMINT_EI | VMINT_SI | LOADI | STOREI | LOAD | STORE | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI
+            | VMINT_EI | VMINT_SI | READI | WRITEI | READ | WRITE | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI
             | DIV | CONVERT =>
             {
                 bail!("{} is not a register immediate arithmetic instruction", <&str>::from(label));

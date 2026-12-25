@@ -190,9 +190,11 @@ pub enum InstructionGroup
     ITYPE,
     VRTYPE,
     VMTYPE,
-    VMITYPE,
     MITYPE,
     MRTYPE,
+    VMITYPE,
+    VMRType,
+    VMEMIType,
     STYPE,  //System for HALT, ECALL, etc
     JTYPE,  //Jump with registers
     JITYPE, //Jump with immediates
@@ -285,6 +287,7 @@ pub enum InstructionLabel
     VMINT_B,
     VMINT_E,
     VMINT_S,
+    VMINT_R,
     VBASE,
     VEND, //last index
     VLEN, //last index + 1
@@ -296,13 +299,21 @@ pub enum InstructionLabel
     VMINT_SI,
 
     //MI Type
-    LOADI,
-    STOREI,
+    READI,
+    WRITEI,
 
     //MR Type
     //TODO STORE/STOREI must not overwrite a word tagged INSTRUCTION, if a view can ever cover code.
-    LOAD,
-    STORE,
+    READ,
+    WRITE,
+
+    //VMI Type
+    READVI,
+    WRITEVI,
+
+    //VMR Type
+    READV,
+    WRITEV,
 
     //Branches
     //TODO Fetch must trap if the word at PC is not tagged INSTRUCTION. This applies to every
@@ -438,14 +449,20 @@ impl InstructionLabel
             VMINT_B | VMINT_E | VMINT_S => (Three, VMTYPE),
             //Format is VD, VS1, IMM
             VMINT_BI | VMINT_EI | VMINT_SI => (Three, VMITYPE),
-            //Format is RD, RS1, IMM
-            LOADI | STOREI => (Three, MITYPE),
-            //Format is RD, RS1, VS2
-            LOAD | STORE => (Three, MRTYPE),
+            //Format is RD, VS1, IMM
+            READI | WRITEI => (Three, MITYPE),
+            //Format is RD, VS1, RS2
+            READ | WRITE => (Three, MRTYPE),
+            //Format is VD, VS1, RS2
+            READV | WRITEV => (Three, VMRType),
+            //Format is VD, VS1, Imm
+            READVI | WRITEVI => (Three, VMEMIType),
 
             // Four-arg
             //Format is RD, RS1, RS2, RS3
             MAC | INSRTB | SEL => (Four, RTYPE),
+            //Format is VD, VS1, RS1, RS2
+            VMINT_R => (Four, VMTYPE),
             //There's no INSRTBI due to how complex and unique its encoding is.
         }
     }

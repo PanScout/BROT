@@ -11,6 +11,7 @@ use isa::constants::{
     UNSIGNED_LONG_RANGE, UNSIGNED_SHORT_RANGE, VALID_OP_COUNTS,
 };
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct};
+use isa::{InstructionGroup, Reg, VReg};
 
 use anyhow::{Context, Ok, Result, bail, ensure};
 use smallvec::SmallVec;
@@ -81,18 +82,18 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
 {
     use smallvec::SmallVec;
 
-    fn parse_register_r(s: &str) -> Result<u5>
+    fn parse_register_r(s: &str) -> Result<Reg>
     {
-        let reg: u5 = u5::try_new(
+        let reg: Reg = Reg(u5::try_new(
             s.strip_prefix('R')
                 .with_context(|| format!("Register '{}' missing 'R' prefix", s))?
                 .parse()
                 .with_context(|| format!("Couldn't map register to number, register was '{s}'"))?,
         )
-        .with_context(|| format!("Couldn't map register index to a u5, register was '{s}'"))?;
+        .with_context(|| format!("Couldn't map register index to a u5, register was '{s}'"))?);
         Ok(reg)
     }
-    fn parse_register_v(s: &str) -> Result<u5>
+    fn parse_register_v(s: &str) -> Result<VReg>
     {
         let reg: u4 = u4::try_new(
             s.strip_prefix('V')
@@ -101,7 +102,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
                 .with_context(|| format!("Couldn't map register to number, register was '{s}'"))?,
         )
         .with_context(|| format!("Couldn't map register index to a u4, register was '{s}'"))?;
-        Ok(u5::new(reg.value()))
+        Ok(VReg(u5::new(reg.value())))
     }
 
     let (mnemonic, rest) = instruction
@@ -169,6 +170,8 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
             {
                 unreachable!("No instruction of group '{g}' has zero arguments!");
             }
+            VMRType => todo!(),
+            VMEMIType => todo!(),
         },
         isa::ArgCount::One => match group
         {
@@ -179,20 +182,22 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
             }
             JTYPE =>
             {
-                let rs1: u5 = parse_register_r(operands[0]).context("Could not parse RS1")?;
+                let rs1 = parse_register_r(operands[0]).context("Could not parse RS1")?;
                 TokenStruct { label: instruction_label, group: JTYPE, operands: Jtype1 { rs1 } }
             }
             QRTYPE =>
             {
-                let rs1: u5 = parse_register_r(operands[0]).context("Could not parse RS1")?;
+                let rs1 = parse_register_r(operands[0]).context("Could not parse RS1")?;
                 TokenStruct { label: instruction_label, group: QRTYPE, operands: Operands::QRtype1 { rs1 } }
             }
             QTYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0])?;
+                let rd = parse_register_r(operands[0])?;
                 TokenStruct { label: instruction_label, group: QTYPE, operands: Operands::RType1 { rd } }
             }
-            g @ ITYPE
+            g @ VMRType
+            | g @ VMEMIType
+            | g @ ITYPE
             | g @ VRTYPE
             | g @ MITYPE
             | g @ MRTYPE
@@ -209,43 +214,51 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
         {
             RTYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
-                let rs1: u5 = parse_register_r(operands[1]).context("Could not parse RS1")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let rs1 = parse_register_r(operands[1]).context("Could not parse RS1")?;
                 TokenStruct { label: instruction_label, group: RTYPE, operands: Operands::RType2 { rd, rs1 } }
             }
             ITYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
-                let imm: Imm = process_imm(label, operands[1]).context("Could not parse immediate")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let imm = process_imm(label, operands[1]).context("Could not parse immediate")?;
                 TokenStruct { label: instruction_label, group: ITYPE, operands: Operands::IType2 { rd, imm } }
             }
             JITYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
                 //TODO spilt into seperate function where you process it into a Long Immediate ONLY.
-                let imm: Imm = process_imm(label, operands[1]).context("Could not parse immediate")?;
+                let imm = process_imm(label, operands[1]).context("Could not parse immediate")?;
                 TokenStruct { label: instruction_label, group: JITYPE, operands: Operands::JItype2 { rd, imm } }
             }
             JTYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
-                let rs1: u5 = parse_register_r(operands[1]).context("Could not parse RS1")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let rs1 = parse_register_r(operands[1]).context("Could not parse RS1")?;
                 TokenStruct { label: instruction_label, group: JTYPE, operands: Operands::Jtype2 { rd, rs1 } }
             }
             BTYPE =>
             {
-                let rs1: u5 = parse_register_r(operands[0]).context("Could not parse RS1")?;
+                let rs1 = parse_register_r(operands[0]).context("Could not parse RS1")?;
                 //TODO spilt into seperate function where you process it into a Long Immediate ONLY.
-                let imm: Imm = process_imm(label, operands[1]).context("Could not parse immediate")?;
+                let imm = process_imm(label, operands[1]).context("Could not parse immediate")?;
                 TokenStruct { label: instruction_label, group: BTYPE, operands: Operands::Btype2 { rs1, imm } }
             }
             VRTYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
-                let vs1: u5 = parse_register_v(operands[1]).context("Could not parse VS1")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
                 TokenStruct { label, group, operands: Operands::VRtype2 { rd, vs1 } }
             }
-            g @ VMITYPE | g @ VMTYPE | g @ QRTYPE | g @ MITYPE | g @ MRTYPE | g @ STYPE | g @ QTYPE =>
+            g @ VMRType
+            | g @ VMEMIType
+            | g @ VMITYPE
+            | g @ VMTYPE
+            | g @ QRTYPE
+            | g @ MITYPE
+            | g @ MRTYPE
+            | g @ STYPE
+            | g @ QTYPE =>
             {
                 unreachable!("No instruction of group '{g}' has two arguments!");
             }
@@ -254,45 +267,59 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
         {
             RTYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
-                let rs1: u5 = parse_register_r(operands[1]).context("Could not parse RS1")?;
-                let rs2: u5 = parse_register_r(operands[2]).context("Could not parse RS2")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let rs1 = parse_register_r(operands[1]).context("Could not parse RS1")?;
+                let rs2 = parse_register_r(operands[2]).context("Could not parse RS2")?;
                 TokenStruct { label: instruction_label, group: RTYPE, operands: Operands::RType3 { rd, rs1, rs2 } }
             }
             ITYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
-                let rs1: u5 = parse_register_r(operands[1]).context("Could not parse RS1")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let rs1 = parse_register_r(operands[1]).context("Could not parse RS1")?;
                 let imm: Imm = process_imm(label, operands[2]).context("Could not parse immediate")?;
                 TokenStruct { label: instruction_label, group, operands: Operands::IType3 { rd, rs1, imm } }
             }
             VMTYPE =>
             {
-                let vd: u5 = parse_register_v(operands[0]).context("Could not parse VD")?;
-                let vs1: u5 = parse_register_v(operands[1]).context("Could not parse VS1")?;
-                let vs2: u5 = parse_register_v(operands[2]).context("Could not parse VS2")?;
-                TokenStruct { label, group, operands: Operands::VMtype3 { vd, vs1, vs2 } }
+                let vd = parse_register_v(operands[0]).context("Could not parse VD")?;
+                let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
+                let rs2 = parse_register_r(operands[2]).context("Could not parse VS2")?;
+                TokenStruct { label, group, operands: Operands::VMtype3 { vd, vs1, rs2 } }
             }
             VMITYPE =>
             {
-                let vd: u5 = parse_register_v(operands[0]).context("Could not parse VD")?;
-                let vs1: u5 = parse_register_v(operands[1]).context("Could not parse VS1")?;
+                let vd = parse_register_v(operands[0]).context("Could not parse VD")?;
+                let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
                 let imm: Imm = process_imm(label, operands[2]).context("Could not parse immediate")?;
                 TokenStruct { label, group, operands: Operands::VMItype3 { vd, vs1, imm } }
             }
             MITYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
-                let rs1: u5 = parse_register_r(operands[1]).context("Could not parse RS1")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
                 let imm: Imm = process_imm(label, operands[2]).context("Could not parse immediate")?;
-                TokenStruct { label, group, operands: Operands::MIType3 { rd, rs1, imm } }
+                TokenStruct { label, group, operands: Operands::MIType3 { rd, vs1, imm } }
             }
             MRTYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0]).context("Could not parse RD")?;
-                let rs1: u5 = parse_register_r(operands[1]).context("Could not parse RS1")?;
-                let vs2: u5 = parse_register_v(operands[2]).context("Could not parse VS2")?;
-                TokenStruct { label, group, operands: Operands::MRType3 { rd, rs1, vs2 } }
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
+                let rs2 = parse_register_r(operands[2]).context("Could not parse RS2")?;
+                TokenStruct { label, group, operands: Operands::MRType3 { rd, vs1, rs2 } }
+            }
+            VMRType =>
+            {
+                let vd = parse_register_v(operands[0]).context("Could not parse VD")?;
+                let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
+                let rs2 = parse_register_r(operands[2]).context("Could not parse RS2")?;
+                TokenStruct { label, group, operands: Operands::VMRType3 { vd, vs1, rs2 } }
+            }
+            VMEMIType =>
+            {
+                let vd = parse_register_v(operands[0]).context("Could not parse VD")?;
+                let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
+                let imm = process_imm(label, operands[2]).context("Could not parse immediate")?;
+                TokenStruct { label, group, operands: Operands::VMEMIType3 { vd, vs1, imm } }
             }
             g @ JITYPE | g @ VRTYPE | g @ QRTYPE | g @ STYPE | g @ BTYPE | g @ JTYPE | g @ QTYPE =>
             {
@@ -303,16 +330,23 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
         {
             RTYPE =>
             {
-                let rd: u5 = parse_register_r(operands[0])?;
-                let rs1: u5 = parse_register_r(operands[1]).context("Could not parse RS1")?;
-                let rs2: u5 = parse_register_r(operands[2]).context("Could not parse RS2")?;
-                let rs3: u5 = parse_register_r(operands[3]).context("Could not parse RS3")?;
+                let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
+                let rs1 = parse_register_r(operands[1]).context("Could not parse RS1")?;
+                let rs2 = parse_register_r(operands[2]).context("Could not parse RS2")?;
+                let rs3 = parse_register_r(operands[3]).context("Could not parse RS3")?;
                 TokenStruct { label: instruction_label, group: RTYPE, operands: Operands::RType4 { rd, rs1, rs2, rs3 } }
+            }
+            VRTYPE =>
+            {
+                let vd = parse_register_v(operands[0]).context("Could not parse VD")?;
+                let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
+                let rs2 = parse_register_r(operands[2]).context("Could not parse rs2")?;
+                let rs3 = parse_register_r(operands[3]).context("Could not parse rs3")?;
+                TokenStruct { label, group, operands: Operands::VRType4 { vd, vs1, rs2, rs3 } }
             }
             g @ VMITYPE
             | g @ VMTYPE
             | g @ ITYPE
-            | g @ VRTYPE
             | g @ JITYPE
             | g @ QRTYPE
             | g @ MITYPE
@@ -320,7 +354,9 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
             | g @ STYPE
             | g @ BTYPE
             | g @ JTYPE
-            | g @ QTYPE =>
+            | g @ QTYPE
+            | g @ VMRType
+            | g @ VMEMIType =>
             {
                 unreachable!("No instruction of group '{g}' has four arguments!");
             }
@@ -331,7 +367,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
     Ok(tokens)
 }
 
-pub fn tokenize_only_label(instruction: &str) -> Result<InstructionLabel>
+pub fn tokenize_only_label(instruction: &str) -> Result<(InstructionLabel, InstructionGroup)>
 {
     let label_str = instruction
         .split_whitespace()
@@ -339,7 +375,8 @@ pub fn tokenize_only_label(instruction: &str) -> Result<InstructionLabel>
         .with_context(|| format!("Could not grab instruction label in first pass. Instruction was '{instruction}' "))?;
     let label = InstructionLabel::try_from(label_str)
         .with_context(|| format!("Could not map {label_str} to instruction in first pass"))?;
-    Ok(label)
+    let group = label.group();
+    Ok((label, group))
 }
 #[allow(dead_code)]
 #[allow(unused)]
@@ -380,10 +417,13 @@ fn check_tokens(token: &TokenStruct) -> Result<()>
         QRtype1 { rs1 } => todo!(),
         Jtype1 { rs1 } => todo!(),
         Operands::VRtype2 { rd, vs1 } => todo!(),
-        Operands::VMtype3 { vd, vs1, vs2 } => todo!(),
+        Operands::VMtype3 { vd, vs1, rs2 } => todo!(),
         Operands::VMItype3 { vd, vs1, imm } => todo!(),
-        Operands::MIType3 { rd, rs1, imm } => todo!(),
-        Operands::MRType3 { rd, rs1, vs2 } => todo!(),
+        Operands::MIType3 { rd, vs1, imm } => todo!(),
+        Operands::MRType3 { rd, vs1, rs2 } => todo!(),
+        Operands::VMRType3 { vd, vs1, rs2 } => todo!(),
+        Operands::VMEMIType3 { vd, vs1, imm } => todo!(),
+        Operands::VRType4 { vd, vs1, rs2, rs3 } => todo!(),
     }
 }
 
