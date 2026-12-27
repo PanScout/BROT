@@ -272,7 +272,7 @@ impl Word
                 }
                 BTYPE =>
                 {
-                    let rs1 = self.get_rs1();
+                    let rs1 = self.get_rd();
                     let imm: Imm = self.get_imm().with_context(|| format!("Could not decode immediate for {label}"))?;
                     TokenStruct { label, group, operands: Operands::Btype2 { rs1, imm } }
                 }
