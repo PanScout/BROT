@@ -410,233 +410,156 @@ impl Word
         self.data = insert_bits(self.data, op_bin, OPCODE_FIELD);
     }
 
-    pub fn construct_rtype_4(op: InstructionLabel, rd: Reg, rs1: Reg, rs2: Reg, rs3: Reg) -> Word
+    pub fn construct(op: InstructionLabel, operands: Operands) -> Word
     {
-        assert_eq!(op.group(), RTYPE);
+        use crate::Operands::*;
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_rs1(rs1);
-        ret.set_rs2(rs2);
-        ret.set_rs3(rs3);
-        ret
-    }
-
-    pub fn construct_rtype_3(op: InstructionLabel, rd: Reg, rs1: Reg, rs2: Reg) -> Word
-    {
-        assert_eq!(op.group(), RTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_rs1(rs1);
-        ret.set_rs2(rs2);
-        ret
-    }
-
-    pub fn construct_rtype_2(op: InstructionLabel, rd: Reg, rs1: Reg) -> Word
-    {
-        assert_eq!(op.group(), RTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.tag = TypeLabel::INSTRUCTION;
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_rs1(rs1);
-        ret
-    }
-
-    pub fn construct_rtype_1(op: InstructionLabel, rd: Reg) -> Word
-    {
-        assert_eq!(op.group(), RTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret
-    }
-
-    pub fn construct_itype_3(op: InstructionLabel, rd: Reg, rs1: Reg, imm: Imm) -> Word
-    {
-        assert_eq!(op.group(), ITYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_rs1(rs1);
-        ret.set_imm(imm);
-        ret
-    }
-
-    pub fn construct_itype_2(op: InstructionLabel, rd: Reg, imm: Imm) -> Word
-    {
-        assert_eq!(op.group(), ITYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_imm(imm);
-        ret
-    }
-
-    pub fn construct_stype_0(op: InstructionLabel) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::STYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret
-    }
-    pub fn construct_jitype_1(op: InstructionLabel, imm: Imm) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::JITYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_imm(imm);
-        ret
-    }
-
-    pub fn construct_jtype_1(op: InstructionLabel, rs1: Reg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::JTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rs1(rs1);
-        ret
-    }
-
-    pub fn construct_jitype_2(op: InstructionLabel, rd: Reg, imm: Imm) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::JITYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_imm(imm);
-        ret
-    }
-    pub fn construct_jtype_2(op: InstructionLabel, rd: Reg, rs1: Reg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::JTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_rs1(rs1);
-        ret
-    }
-
-    pub fn construct_btype_2(op: InstructionLabel, rs1: Reg, imm: Imm) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::BTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rs1);
-        ret.set_imm(imm);
-        ret
-    }
-
-    pub fn construct_qtype_1(op: InstructionLabel, rd: Reg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::QTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret
-    }
-    pub fn construct_qrtype_1(op: InstructionLabel, rs1: Reg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::QRTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rs1(rs1);
-        ret
-    }
-    pub fn construct_vr_type_2(op: InstructionLabel, rd: Reg, vs1: VReg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::VRTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_vs1(vs1);
-        ret
-    }
-    pub fn construct_vm_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, rs2: Reg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::VMTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_vd(vd);
-        ret.set_vs1(vs1);
-        ret.set_rs2(rs2);
-        ret
-    }
-
-    pub fn construct_vmi_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, imm: Imm) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::VMITYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_vd(vd);
-        ret.set_vs1(vs1);
-        ret.set_imm(imm);
-        ret
-    }
-    pub fn construct_mi_type_3(op: InstructionLabel, rd: Reg, vs1: VReg, imm: Imm) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::MITYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_vs1(vs1);
-        ret.set_imm(imm);
-        ret
-    }
-
-    pub fn construct_mr_type_3(op: InstructionLabel, rd: Reg, vs1: VReg, rs2: Reg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::MRTYPE);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_rd(rd);
-        ret.set_vs1(vs1);
-        ret.set_rs2(rs2);
-        ret
-    }
-
-    pub fn construct_vmr_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, rs2: Reg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::VMRType);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_vd(vd);
-        ret.set_vs1(vs1);
-        ret.set_rs2(rs2);
-        ret
-    }
-
-    pub fn construct_vmemi_type_3(op: InstructionLabel, vd: VReg, vs1: VReg, imm: Imm) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::VMEMIType);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_vd(vd);
-        ret.set_vs1(vs1);
-        ret.set_imm(imm);
-        ret
-    }
-
-    pub fn construct_vr_type_4(op: InstructionLabel, vd: VReg, vs1: VReg, rs2: Reg, rs3: Reg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::VMRType);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_vd(vd);
-        ret.set_vs1(vs1);
-        ret.set_rs2(rs2);
-        ret.set_rs3(rs3);
-        ret
-    }
-
-    pub fn cosntruct_rvr_type_2(op: InstructionLabel, vd: VReg, vs1: VReg) -> Word
-    {
-        assert_eq!(op.group(), InstructionGroup::RVRType);
-        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
-        ret.set_opcode(op);
-        ret.set_vd(vd);
-        ret.set_vs1(vs1);
+        match operands
+        {
+            RType4 { rd, rs1, rs2, rs3 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::RTYPE);
+                ret.set_rd(rd);
+                ret.set_rs1(rs1);
+                ret.set_rs2(rs2);
+                ret.set_rs3(rs3);
+            }
+            RType3 { rd, rs1, rs2 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::RTYPE);
+                ret.set_rd(rd);
+                ret.set_rs1(rs1);
+                ret.set_rs2(rs2);
+            }
+            RType2 { rd, rs1 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::RTYPE);
+                ret.set_rd(rd);
+                ret.set_rs1(rs1);
+            }
+            IType3 { rd, rs1, imm } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::ITYPE);
+                ret.set_rd(rd);
+                ret.set_rs1(rs1);
+                ret.set_imm(imm);
+            }
+            IType2 { rd, imm } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::ITYPE);
+                ret.set_rd(rd);
+                ret.set_imm(imm);
+            }
+            Stype0 =>
+            {
+                assert_eq!(op.group(), InstructionGroup::STYPE);
+            }
+            JIType1 { imm } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::JITYPE);
+                ret.set_imm(imm);
+            }
+            Jtype1 { rs1 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::JTYPE);
+                ret.set_rs1(rs1);
+            }
+            JItype2 { rd, imm } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::JITYPE);
+                ret.set_rd(rd);
+                ret.set_imm(imm);
+            }
+            Jtype2 { rd, rs1 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::JTYPE);
+                ret.set_rd(rd);
+                ret.set_rs1(rs1);
+            }
+            Btype2 { rs1, imm } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::BTYPE);
+                // NOTE: B-type operands live in the rd lane, as before.
+                ret.set_rd(rs1);
+                ret.set_imm(imm);
+            }
+            Qtype1 { rd } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::QTYPE);
+                ret.set_rd(rd);
+            }
+            QRtype1 { rs1 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::QRTYPE);
+                ret.set_rs1(rs1);
+            }
+            VRtype2 { rd, vs1 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::VRTYPE);
+                ret.set_rd(rd);
+                ret.set_vs1(vs1);
+            }
+            VMtype3 { vd, vs1, rs2 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::VMTYPE);
+                ret.set_vd(vd);
+                ret.set_vs1(vs1);
+                ret.set_rs2(rs2);
+            }
+            VMItype3 { vd, vs1, imm } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::VMITYPE);
+                ret.set_vd(vd);
+                ret.set_vs1(vs1);
+                ret.set_imm(imm);
+            }
+            MIType3 { rd, vs1, imm } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::MITYPE);
+                ret.set_rd(rd);
+                ret.set_vs1(vs1);
+                ret.set_imm(imm);
+            }
+            MRType3 { rd, vs1, rs2 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::MRTYPE);
+                ret.set_rd(rd);
+                ret.set_vs1(vs1);
+                ret.set_rs2(rs2);
+            }
+            VMRType3 { vd, vs1, rs2 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::VMRType);
+                ret.set_vd(vd);
+                ret.set_vs1(vs1);
+                ret.set_rs2(rs2);
+            }
+            VMEMIType3 { vd, vs1, imm } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::VMEMIType);
+                ret.set_vd(vd);
+                ret.set_vs1(vs1);
+                ret.set_imm(imm);
+            }
+            VRType4 { vd, vs1, rs2, rs3 } =>
+            {
+                // Preserved from the old construct_vr_type_4, which also
+                // asserted VMRType. If VRType4 is meant to be its own group,
+                // this assert is the place to fix it.
+                assert_eq!(op.group(), InstructionGroup::VMRType);
+                ret.set_vd(vd);
+                ret.set_vs1(vs1);
+                ret.set_rs2(rs2);
+                ret.set_rs3(rs3);
+            }
+            RVRType2 { vd, vs1 } =>
+            {
+                assert_eq!(op.group(), InstructionGroup::RVRType);
+                ret.set_vd(vd);
+                ret.set_vs1(vs1);
+            }
+        }
         ret
     }
 

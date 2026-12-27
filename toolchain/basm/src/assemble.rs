@@ -37,55 +37,56 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
     // Split a 40-bit immediate into LI (bits 0–22) and LUI (bits 23–39) words
     fn split_full(rd: Reg, full: u40, datatype: ImmTypeLabel) -> (Word, Word)
     {
+        use isa::Operands::IType2;
+
         let lower = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, LONG_IMM_VAL_FIELD).into())), datatype };
         let upper_range = BitRange::new(39, 17);
         let upper = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, upper_range).into())), datatype };
-        let li = Word::construct_itype_2(InstructionLabel::LI, rd, lower);
-        let lui = Word::construct_itype_2(InstructionLabel::LUI, rd, upper);
+
+        let li = Word::construct(InstructionLabel::LI, IType2 { rd, imm: lower });
+        let lui = Word::construct(InstructionLabel::LUI, IType2 { rd, imm: upper });
 
         (li, lui)
     }
 
-    //let tokens: TokenStruct = super::tokenize_instruction(instruction_struct)
-    //    .with_context(|| format!("Could not tokenize instruction '{instruction_struct}'"))?;
-
     use InstructionsExpanded::*;
     use isa::Operands::*;
+
     let op = tokens.label;
+
     let ret = match tokens.operands
     {
-        RType4 { rd, rs1, rs2, rs3 } => Single(Word::construct_rtype_4(op, rd, rs1, rs2, rs3)),
-        RType3 { rd, rs1, rs2 } => Single(Word::construct_rtype_3(op, rd, rs1, rs2)),
-        RType2 { rd, rs1 } => Single(Word::construct_rtype_2(op, rd, rs1)),
         IType3 { rd, rs1, imm } =>
         {
-            //Short case nothing needed to do
+            // Short case: nothing to split
             if let ImmVal::Short(_) = imm.imm_val
             {
-                let word = Word::construct_itype_3(tokens.label, rd, rs1, imm);
-                return Ok(InstructionsExpanded::Single(word));
-            }
-            // Immediate is loaded into rd first, so rd == rs1 would clobber the source
-            ensure!(
-                rd != rs1,
-                "When destination and source registers are equal (R{} = R{}) it cannot be broken into a LI/LUI pair. Please load into a register before hand and use an R-type instruction.",
-                rd.0,
-                rs1.0
-            );
-
-            // rd = rs1 op rd, where rd now holds the immediate
-            let r_word = Word::construct_rtype_3(tokens.label.itype_to_rtype_equivalent()?, rd, rs1, rd);
-
-            if let ImmVal::Full(full) = imm.imm_val
-            {
-                let (li, lui) = split_full(rd, full, imm.datatype);
-                LiLuiExpansion(li, lui, r_word)
+                Single(Word::construct(op, IType3 { rd, rs1, imm }))
             }
             else
-            //Long Case
             {
-                let li = Word::construct_itype_2(InstructionLabel::LI, rd, imm);
-                LiExpansion(li, r_word)
+                // Immediate is loaded into rd first, so rd == rs1 would clobber the source
+                ensure!(
+                    rd != rs1,
+                    "When destination and source registers are equal (R{} = R{}) it cannot be broken into a LI/LUI pair. Please load into a register before hand and use an R-type instruction.",
+                    rd.0,
+                    rs1.0
+                );
+
+                // rd = rs1 op rd, where rd now holds the immediate
+                let r_word = Word::construct(op.itype_to_rtype_equivalent()?, RType3 { rd, rs1, rs2: rd });
+
+                if let ImmVal::Full(full) = imm.imm_val
+                {
+                    let (li, lui) = split_full(rd, full, imm.datatype);
+                    LiLuiExpansion(li, lui, r_word)
+                }
+                else
+                // Long case
+                {
+                    let li = Word::construct(InstructionLabel::LI, IType2 { rd, imm });
+                    LiExpansion(li, r_word)
+                }
             }
         }
         IType2 { rd, imm } => match imm.imm_val
@@ -93,39 +94,20 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
             ImmVal::Full(full) =>
             {
                 ensure!(
-                    tokens.label != InstructionLabel::LUI,
+                    op != InstructionLabel::LUI,
                     "Can't expand LUI value into two instructions. Please use LI instead."
                 );
                 let (li, lui) = split_full(rd, full, imm.datatype);
                 LiExpansion(li, lui)
             }
-            _others @ ImmVal::Short(_) | _others @ ImmVal::Long(_) =>
-            {
-                let word = Word::construct_itype_2(tokens.label, rd, imm);
-                Single(word)
-            }
+            _others @ ImmVal::Short(_) | _others @ ImmVal::Long(_) => Single(Word::construct(op, IType2 { rd, imm })),
         },
-        Stype0 => Single(Word::construct_stype_0(op)),
-        JIType1 { imm } => Single(Word::construct_jitype_1(op, imm)),
-        Jtype1 { rs1 } => Single(Word::construct_jtype_1(op, rs1)),
-        JItype2 { rd, imm } => Single(Word::construct_jitype_2(op, rd, imm)),
-        Jtype2 { rd, rs1 } => Single(Word::construct_jtype_2(op, rd, rs1)),
-        Btype2 { rs1, imm } => Single(Word::construct_btype_2(op, rs1, imm)),
-        Qtype1 { rd } => Single(Word::construct_qtype_1(op, rd)),
-        QRtype1 { rs1 } => Single(Word::construct_qrtype_1(op, rs1)),
-        VRtype2 { rd, vs1 } => Single(Word::construct_vr_type_2(op, rd, vs1)),
-        VMtype3 { vd, vs1, rs2 } => Single(Word::construct_vm_type_3(op, vd, vs1, rs2)),
-        VMItype3 { vd, vs1, imm } => Single(Word::construct_vmi_type_3(op, vd, vs1, imm)),
-        MIType3 { rd, vs1, imm } => Single(Word::construct_mi_type_3(op, rd, vs1, imm)),
-        MRType3 { rd, vs1, rs2 } => Single(Word::construct_mr_type_3(op, rd, vs1, rs2)),
-        VMRType3 { vd, vs1, rs2 } => Single(Word::construct_vmr_type_3(op, vd, vs1, rs2)),
-        VMEMIType3 { vd, vs1, imm } => Single(Word::construct_vmemi_type_3(op, vd, vs1, imm)),
-        VRType4 { vd, vs1, rs2, rs3 } => Single(Word::construct_vr_type_4(op, vd, vs1, rs2, rs3)),
-        RVRType2 { vd, vs1 } => Single(Word::cosntruct_rvr_type_2(op, vd, vs1)),
+        //Normal words no expansions.
+        operands => Single(Word::construct(op, operands)),
     };
+
     Ok(ret)
 }
-
 pub fn assemble(instruction: &str) -> Result<InstructionsExpanded>
 {
     let tokens: TokenStruct = super::tokenize_instruction(instruction)
