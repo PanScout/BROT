@@ -195,6 +195,11 @@ pub enum Operands
         rs2: Reg,
         rs3: Reg,
     },
+    RVRType2
+    {
+        vd: VReg,
+        vs1: VReg,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

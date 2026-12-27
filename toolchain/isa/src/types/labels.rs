@@ -201,6 +201,7 @@ pub enum InstructionGroup
     QTYPE,  //Query type for interacting with registers
     QRTYPE,
     BTYPE,
+    RVRType,
 }
 
 #[repr(u64)]
@@ -292,6 +293,7 @@ pub enum InstructionLabel
     VBASE,
     VEND, //last index
     VLEN, //last index + 1
+    VMV,
 
     //VI Type
     //TODO when passed a postive number grab N elements from the beginning.
@@ -304,7 +306,7 @@ pub enum InstructionLabel
     WRITEI,
 
     //MR Type
-    //TODO STORE/STOREI must not overwrite a word tagged INSTRUCTION, if a view can ever cover code.
+    //TODO if write holds a view, writing it traps
     READ,
     WRITE,
 
@@ -430,6 +432,9 @@ impl InstructionLabel
             JASR => (Two, JTYPE),
             //Format is RD, VS1
             VBASE | VEND | VLEN => (Two, VRTYPE),
+
+            //Format is RVR
+            VMV => (Two, RVRType),
 
             //RD RS1
             NOT | NEG | MV | TAGOF | CLZ => (Two, RTYPE),

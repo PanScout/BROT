@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::vec;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use arbitrary_int::{u5, u23, u40};
 use isa::InstructionGroup::{BTYPE, JITYPE};
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, TokenStruct, Word, WordPlusComment};
 use isa::utils::*;
 use isa::{Reg, constants::*};
+use smallvec::SmallVec;
 
 use crate::ProcessingState::{Processed, Unprocessed};
 use crate::{SourceLine, tokenize_only_label};
@@ -104,7 +105,6 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
                 Single(word)
             }
         },
-        RType1 { rd } => Single(Word::construct_rtype_1(op, rd)),
         Stype0 => Single(Word::construct_stype_0(op)),
         JIType1 { imm } => Single(Word::construct_jitype_1(op, imm)),
         Jtype1 { rs1 } => Single(Word::construct_jtype_1(op, rs1)),
@@ -121,6 +121,7 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
         VMRType3 { vd, vs1, rs2 } => Single(Word::construct_vmr_type_3(op, vd, vs1, rs2)),
         VMEMIType3 { vd, vs1, imm } => Single(Word::construct_vmemi_type_3(op, vd, vs1, imm)),
         VRType4 { vd, vs1, rs2, rs3 } => Single(Word::construct_vr_type_4(op, vd, vs1, rs2, rs3)),
+        RVRType2 { vd, vs1 } => Single(Word::cosntruct_rvr_type_2(op, vd, vs1)),
     };
     Ok(ret)
 }
@@ -146,13 +147,16 @@ pub enum ProcessingState
     Processed(WordPlusComment),
     Unprocessed(SourceLine),
 }
+
+fn is_flow_label(label: &str) -> bool
+{
+    label.ends_with(':') && !label.contains(|c: char| char::is_ascii_whitespace(&c))
+}
+
 pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments: bool)
 -> Result<Vec<WordPlusComment>>
 {
     let mut error_list: Vec<ErrorMsg> = Vec::with_capacity(100);
-
-    let is_flow_label =
-        |label: &str| -> bool { label.ends_with(':') && !label.contains(|c: char| char::is_ascii_whitespace(&c)) };
 
     let generate_instruction_string_comment = |sline: &SourceLine| {
         if put_comments { Some(format!(r"//{}", sline.instruction)) } else { None }
@@ -264,6 +268,7 @@ pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments
                 let instruction_str = &sline.instruction;
 
                 let (_label, group) = tokenize_only_label(instruction_str)?;
+
                 //Ignore JR types
                 if matches!(group, BTYPE | JITYPE)
                 {
@@ -279,11 +284,20 @@ pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments
                         )
                     })?;
 
-                    let address_string = format!("{address}:UINT");
-                    let instruction_str = sline.instruction.replace(loop_label, &address_string);
+                    //let instruction_str = replace_label(instruction_str, *address).context("Issue mapping label");
+                    let instruction_str = match replace_label(instruction_str, *address).context("Issue mapping label")
+                    {
+                        Ok(s) => s,
+                        Err(e) =>
+                        {
+                            error_list.push(ErrorMsg { error_string: format!("{:?}", e), line: sline.line_num });
+                            continue;
+                        }
+                    };
 
                     let assembled = assemble(&instruction_str)
                         .with_context(|| format!("Could not assemble '{instruction_str}' on line {}", sline.line_num));
+
                     match assembled
                     {
                         Ok(w) =>
@@ -300,5 +314,28 @@ pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments
             }
         }
     }
+
+    if error_list.len() > 0
+    {
+        for ErrorMsg { error_string, line } in &error_list
+        {
+            eprintln!("Error on line {:>05}: {}", line, error_string)
+        }
+        bail!("Assembly Failed");
+    }
+
     Ok(second_pass_buffer)
+}
+
+fn replace_label(instruction_str: &str, address: u64) -> Result<String>
+{
+    let address_string: String = format!("{}:UINT", address);
+
+    let mut beginning: Vec<&str> = instruction_str.split_ascii_whitespace().rev().skip(1).collect();
+    ensure!(
+        beginning.len() == 2,
+        "Label instruction is of improper format! Didn't spilt properly while mapping label. Was '{instruction_str}'"
+    );
+    beginning.push(&address_string);
+    Ok(beginning.join(" "))
 }

@@ -1,11 +1,11 @@
-use std::os::macos::raw::stat;
+use std::{assert_matches, os::macos::raw::stat};
 
 use anyhow::{Context, Ok, bail, ensure};
 use arbitrary_int::u40;
 use isa::{
-    InstructionLabel::{self, INSRTB, SSAT},
+    InstructionLabel::{self, INSRTB, RESMOD, RESSAT, SSAT},
     Operands, Reg, TypeLabel, Word,
-    constants::{BitRange, ROM_SIZE},
+    constants::{BitRange, ONE, ROM_SIZE, ZERO},
     utils::extract_bits,
 };
 
@@ -24,7 +24,7 @@ impl BvmState
         {
             SMOD => self.status.wrap,
             SSAT => self.status.sat,
-            _others => panic!("Not a set reg with flag op"),
+            _others => panic!("Invalid instruction '{label}' in set_reg_with_flag at PC: {}", self.pc),
         };
         let flag_word = Word { tag: TypeLabel::BOOL, data: u40::new(flag as u64) };
         self.write_gpr(flag_word, rd);
@@ -32,15 +32,25 @@ impl BvmState
 
     fn set_flag_with_reg(&mut self, label: &InstructionLabel, rs1: Reg) -> Result<()>
     {
-        use InstructionLabel::*;
         let status_to_write = self.read_gpr(rs1);
         ensure!(
             status_to_write.tag == TypeLabel::BOOL,
             "Trying to write a non-BOOL to a status reg: {}",
             status_to_write.tag
         );
-        let flag_word = Word { tag: TypeLabel::BOOL, data: u40::new(flag as u64) };
-        self.write_gpr(flag_word, rd);
+        assert_matches!(status_to_write.data, ZERO | ONE, "BOOL is not a 0/1 got {}", status_to_write.data);
+        match label
+        {
+            RESMOD =>
+            {
+                self.status.wrap = status_to_write.data.value() != 0;
+            }
+            RESSAT =>
+            {
+                self.status.sat = status_to_write.data.value() != 0;
+            }
+            _others => panic!("Invalid instruction '{label}' in set_flag_with_reg at PC: {}", self.pc),
+        }
         Ok(())
     }
     fn pure_register_op(&mut self, label: &InstructionLabel, a: &Word, rd: Reg) -> Result<()>
@@ -84,7 +94,7 @@ impl BvmState
             MAC => alu::mac(a, b, c),
             SEL => alu::sel(a, b, c),
             INSRTB => alu::insert_byte(a, b, c),
-            _others => panic!("panic in tri path {label}"),
+            _others => panic!("Invalid instruction '{label}' in execute_tri_arimethic"),
         }
         .with_context(|| format!("Issue executing trinary instruction {label}"))?;
         Ok(result)
@@ -221,6 +231,7 @@ impl BvmState
             Operands::VMRType3 { vd, vs1, rs2 } => todo!(),
             Operands::VMEMIType3 { vd, vs1, imm } => todo!(),
             Operands::VRType4 { vd, vs1, rs2, rs3 } => todo!(),
+            Operands::RVRType2 { vd, vs1 } => todo!(),
         }
         self.pc += 1;
         Ok(())

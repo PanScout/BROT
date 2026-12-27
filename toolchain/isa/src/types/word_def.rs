@@ -523,7 +523,7 @@ impl Word
         assert_eq!(op.group(), InstructionGroup::BTYPE);
         let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
         ret.set_opcode(op);
-        ret.set_rs1(rs1);
+        ret.set_rd(rs1);
         ret.set_imm(imm);
         ret
     }
@@ -627,6 +627,16 @@ impl Word
         ret.set_vs1(vs1);
         ret.set_rs2(rs2);
         ret.set_rs3(rs3);
+        ret
+    }
+
+    pub fn cosntruct_rvr_type_2(op: InstructionLabel, vd: VReg, vs1: VReg) -> Word
+    {
+        assert_eq!(op.group(), InstructionGroup::RVRType);
+        let mut ret: Word = Word { tag: TypeLabel::INSTRUCTION, ..Default::default() };
+        ret.set_opcode(op);
+        ret.set_vd(vd);
+        ret.set_vs1(vs1);
         ret
     }
 
