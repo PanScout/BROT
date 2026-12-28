@@ -177,7 +177,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
             QTYPE =>
             {
                 let rd = parse_register_r(operands[0])?;
-                TokenStruct { label: instruction_label, group: QTYPE, operands: Operands::RType1 { rd } }
+                TokenStruct { label: instruction_label, group: QTYPE, operands: Operands::Qtype1 { rd } }
             }
             g =>
             {
@@ -223,6 +223,10 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
                 let rd = parse_register_r(operands[0]).context("Could not parse RD")?;
                 let vs1 = parse_register_v(operands[1]).context("Could not parse VS1")?;
                 TokenStruct { label, group, operands: Operands::VRtype2 { rd, vs1 } }
+            }
+            RVRType =>
+            {
+                todo!()
             }
             g =>
             {
@@ -287,7 +291,7 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
                 let imm = process_imm(label, operands[2]).context("Could not parse immediate")?;
                 TokenStruct { label, group, operands: Operands::VMEMIType3 { vd, vs1, imm } }
             }
-            g @ JITYPE | g @ VRTYPE | g @ QRTYPE | g @ STYPE | g @ BTYPE | g @ JTYPE | g @ QTYPE =>
+            g =>
             {
                 unreachable!("No instruction of group '{g}' has three arguments!");
             }
@@ -360,7 +364,6 @@ fn check_tokens(token: &TokenStruct) -> Result<()>
         {
             todo!()
         }
-        Operands::RType1 { rd } => todo!(),
         Operands::Stype0 => todo!(),
         Operands::JIType1 { imm } => todo!(),
         Operands::Jtype1 { rs1 } => todo!(),
@@ -378,6 +381,7 @@ fn check_tokens(token: &TokenStruct) -> Result<()>
         Operands::VMRType3 { vd, vs1, rs2 } => todo!(),
         Operands::VMEMIType3 { vd, vs1, imm } => todo!(),
         Operands::VRType4 { vd, vs1, rs2, rs3 } => todo!(),
+        Operands::RVRType2 { vd, vs1 } => todo!(),
     }
 }
 

@@ -212,7 +212,7 @@ impl BvmState
             },
             Operands::QRtype1 { rs1 } =>
             {
-                self.set_flag_with_reg(label, rs1).context("Issue writing to status registers");
+                self.set_flag_with_reg(label, rs1).context("Issue writing to status registers")?;
             }
             Operands::Qtype1 { rd } =>
             {

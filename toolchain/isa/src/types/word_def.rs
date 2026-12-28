@@ -6,13 +6,8 @@ use num_enum::TryFromPrimitive;
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::types::{
-    InstructionGroup::ITYPE,
-    labels::{
-        InstructionGroup::{self, RTYPE},
-        *,
-    },
-};
+use crate::utils::{extract_bits, extract_bits_u64, insert_bits};
+
 use anyhow::{Context, Ok, Result, ensure};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Default, Hash)]
@@ -156,7 +151,7 @@ impl Word
 
     fn get_imm(self) -> Result<Imm>
     {
-        use InstructionGroup::*;
+        use crate::types::InstructionGroup::*;
         let label = self.get_label().context("Couldn't decode label in get_imm")?;
         let group = label.group();
         assert!(

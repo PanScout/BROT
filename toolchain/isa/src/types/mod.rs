@@ -4,7 +4,10 @@ pub use word_def::*;
 pub mod token_def;
 pub use token_def::*;
 
-pub mod labels;
-pub use labels::*;
+pub mod tags;
+pub use tags::*;
+
+pub mod instruction;
+pub use instruction::*;
 
 use super::*;

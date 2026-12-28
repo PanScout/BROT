@@ -26,7 +26,8 @@ fn ensure_same_tag(a: &Word, b: &Word) -> Result<()>
 
 pub fn add(a: &Word, b: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
+
     ensure_same_tag(a, b)?;
 
     match a.tag
@@ -75,7 +76,7 @@ pub fn add(a: &Word, b: &Word) -> Result<AluResult>
 
 pub fn sub(a: &Word, b: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
 
     ensure_same_tag(a, b)?;
 
@@ -305,7 +306,7 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
 
 pub fn mul(a: &Word, b: &Word) -> Result<(Word, BvmFlags)>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
 
     ensure_same_tag(a, b)?;
     let tag = a.tag;
@@ -393,7 +394,7 @@ pub fn mul(a: &Word, b: &Word) -> Result<(Word, BvmFlags)>
 // Inputs: a and b must tags of the same type, the result is of the same type.
 pub fn mulh(a: &Word, b: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
     ensure_same_tag(a, b)?;
     match a.tag
     {
@@ -460,7 +461,8 @@ pub fn mulh(a: &Word, b: &Word) -> Result<AluResult>
 // rd  <- a * b + c
 pub fn mac(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
+
     ensure_same_tag(a, b)?;
     ensure_same_tag(b, c)?;
     match a.tag
@@ -512,7 +514,7 @@ pub fn mac(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
 
 pub fn not(a: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
     match a.tag
     {
         BOOL =>
@@ -543,7 +545,7 @@ pub fn not(a: &Word) -> Result<AluResult>
 
 pub fn neg(a: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
 
     ensure!(a.is_signed(), "Trying to negate an unsigned type {}", a.tag);
 
@@ -577,7 +579,7 @@ pub fn neg(a: &Word) -> Result<AluResult>
 
 pub fn slt(a: &Word, b: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
 
     ensure_same_tag(a, b)?;
 
@@ -596,7 +598,7 @@ pub fn slt(a: &Word, b: &Word) -> Result<AluResult>
 
 pub fn sgt(a: &Word, b: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
 
     ensure_same_tag(a, b)?;
 
@@ -615,7 +617,7 @@ pub fn sgt(a: &Word, b: &Word) -> Result<AluResult>
 
 pub fn seq(a: &Word, b: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
 
     ensure_same_tag(a, b)?;
 
@@ -636,7 +638,7 @@ pub fn seq(a: &Word, b: &Word) -> Result<AluResult>
 
 pub fn max(a: &Word, b: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
 
     ensure_same_tag(a, b)?;
 
@@ -683,7 +685,7 @@ pub fn max(a: &Word, b: &Word) -> Result<AluResult>
 
 pub fn min(a: &Word, b: &Word) -> Result<AluResult>
 {
-    use isa::types::labels::TypeLabel::*;
+    use isa::TypeLabel::*;
 
     ensure_same_tag(a, b)?;
 
