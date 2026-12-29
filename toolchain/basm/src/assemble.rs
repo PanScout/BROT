@@ -1,12 +1,12 @@
 use std::collections::HashMap;
-use std::vec;
+use std::{assert_matches, vec};
 
 use anyhow::{Context, Result, bail, ensure};
 use arbitrary_int::{u5, u23, u40};
 use isa::InstructionGroup::{BTYPE, JITYPE};
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, TokenStruct, Word, WordPlusComment};
-use isa::utils::*;
 use isa::{Reg, constants::*};
+use isa::{instruction, utils::*};
 use smallvec::SmallVec;
 
 use crate::ProcessingState::{Processed, Unprocessed};
@@ -93,10 +93,7 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
         {
             ImmVal::Full(full) =>
             {
-                ensure!(
-                    op != InstructionLabel::LUI,
-                    "Can't expand LUI value into two instructions. Please use LI instead."
-                );
+                ensure!(op != InstructionLabel::LUI, "Can't expand LUI value into two instructions. Please use LI instead.");
                 let (li, lui) = split_full(rd, full, imm.datatype);
                 LiExpansion(li, lui)
             }
@@ -110,11 +107,9 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
 }
 pub fn assemble(instruction: &str) -> Result<InstructionsExpanded>
 {
-    let tokens: TokenStruct = super::tokenize_instruction(instruction)
-        .with_context(|| format!("Could not tokenize instruction '{instruction}'"))?;
+    let tokens: TokenStruct = super::tokenize_instruction(instruction).with_context(|| format!("Could not tokenize instruction '{instruction}'"))?;
 
-    assemble_tokens(&tokens)
-        .with_context(|| format!("Could tokenize but could not assemble. Token struct was {:?}", tokens))
+    assemble_tokens(&tokens).with_context(|| format!("Could tokenize but could not assemble. Token struct was {:?}", tokens))
 }
 
 #[derive(Debug, Clone)]
@@ -123,7 +118,7 @@ pub struct ErrorMsg
     pub error_string: String,
     pub line: u64,
 }
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub enum ProcessingState
 {
     Processed(WordPlusComment),
@@ -135,169 +130,66 @@ fn is_flow_label(label: &str) -> bool
     label.ends_with(':') && !label.contains(|c: char| char::is_ascii_whitespace(&c))
 }
 
-pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments: bool)
--> Result<Vec<WordPlusComment>>
+fn generate_instruction_string_comment(instruction_str: &str, put_comments: bool) -> Option<String>
 {
-    let mut error_list: Vec<ErrorMsg> = Vec::with_capacity(100);
+    if put_comments { Some(format!(r"//{}", instruction_str)) } else { None }
+}
 
-    let generate_instruction_string_comment = |sline: &SourceLine| {
-        if put_comments { Some(format!(r"//{}", sline.instruction)) } else { None }
-    };
+fn generate_expansion_comment(instruction_str: &str, term: &str, put_comments: bool) -> Option<String>
+{
+    if put_comments { Some(format!("{}: {term}", generate_instruction_string_comment(instruction_str, put_comments).unwrap_or_default())) } else { None }
+}
 
-    let generate_expansion_comment = |sline: &SourceLine, term: &str| {
-        if put_comments
-        {
-            Some(format!("{}: {term}", generate_instruction_string_comment(sline).unwrap_or_default()))
-        }
-        else
-        {
-            None
-        }
-    };
-
-    let insert_into_buffer = |buf: &mut Vec<ProcessingState>, expanded: &Vec<Word>, sline: &SourceLine| {
-        if expanded.len() == 1
-        {
-            buf.push(Processed(WordPlusComment {
-                word: *expanded.first().unwrap(),
-                comment: generate_instruction_string_comment(sline),
-            }));
-        }
-        else if expanded.len() == 2
-        {
-            buf.push(Processed(WordPlusComment {
-                word: *expanded.first().unwrap(),
-                comment: generate_expansion_comment(sline, "LI Expansion of immediate"),
-            }));
-            buf.push(Processed(WordPlusComment {
-                word: *expanded.first().unwrap(),
-                comment: generate_instruction_string_comment(sline),
-            }));
-        }
-        else if expanded.len() == 3
-        {
-            buf.push(Processed(WordPlusComment {
-                word: *expanded.first().unwrap(),
-                comment: generate_expansion_comment(sline, "LI Expansion of immediate"),
-            }));
-            buf.push(Processed(WordPlusComment {
-                word: *expanded.first().unwrap(),
-                comment: generate_expansion_comment(sline, "LUI Expansion of immediate"),
-            }));
-
-            buf.push(Processed(WordPlusComment {
-                word: *expanded.first().unwrap(),
-                comment: generate_instruction_string_comment(sline),
-            }));
-        }
-    };
-
-    let mut first_pass_buffer: Vec<ProcessingState> = Vec::with_capacity(instruction_vector.len());
-    let mut loop_hash_table: HashMap<String, u64> = HashMap::new();
-    let mut number_of_labels = 0;
-
-    //Now we are to process only the I-type instructions
-    for (index, instr) in instruction_vector.iter().enumerate()
+fn insert_into_buffer(buf: &mut Vec<ProcessingState>, mut expanded: Vec<Word>, instruction_str: &str, put_comments: bool)
+{
+    if expanded.len() >= 2
     {
-        if let ProcessingState::Unprocessed(sline) = instr
+        buf.push(Processed(WordPlusComment {
+            word: expanded.pop().unwrap(),
+            comment: generate_expansion_comment(instruction_str, "LI Expansion of immediate", put_comments),
+        }));
+        if expanded.len() >= 3
         {
-            let instruction_str = &sline.instruction;
+            buf.push(Processed(WordPlusComment {
+                word: expanded.pop().unwrap(),
+                comment: generate_expansion_comment(instruction_str, "LUI Expansion of immediate", put_comments),
+            }));
+        }
+    }
+    buf.push(Processed(WordPlusComment { word: *expanded.first().unwrap(), comment: generate_instruction_string_comment(instruction_str, put_comments) }));
+}
 
-            if is_flow_label(instruction_str)
-            {
-                //This is a valid label skip and put it in the 2nd pass buffer.
-                ensure!(
-                    !loop_hash_table.contains_key(&instruction_str[..instruction_str.len() - 1]),
-                    "There are two loop labels with the same name. Conflict is '{}' on line {}",
-                    instruction_str,
-                    sline.line_num
-                );
-                //first_pass_buffer.push(instr.clone());
-                loop_hash_table
-                    .insert(instruction_str[..instruction_str.len() - 1].to_owned(), (index as u64) - number_of_labels);
-                number_of_labels += 1;
-                continue;
-            }
+//Expand all non loops
+fn assemble_sourcelines_first_pass(instruction_vector: &[ProcessingState], put_comments: bool) -> Result<Vec<ProcessingState>>
+{
+    let mut ret: Vec<ProcessingState> = Vec::with_capacity(instruction_vector.len());
+    let mut error_list: Vec<ErrorMsg> = Vec::with_capacity(instruction_vector.len());
 
-            let (_label, group) = tokenize_only_label(&sline.instruction)?;
+    for instr in instruction_vector
+    {
+        if let Unprocessed(SourceLine { line_num, instruction: instruction_str }) = instr
+        {
+            let (_label, group) = tokenize_only_label(instruction_str)?;
             //We expand everything thats not a branch or loop
             if !matches!(group, BTYPE | JITYPE)
             {
                 //We assemble, expand if needed and put in the buffer as processed
-                let expanded = assemble(&sline.instruction)
-                    .with_context(|| format!("Could not assemble '{instruction_str}' on line {}", sline.line_num));
+                let expanded = assemble(instruction_str).with_context(|| format!("Could not assemble '{instruction_str}' on line {}", line_num));
 
                 match expanded
                 {
-                    Ok(w) => insert_into_buffer(&mut first_pass_buffer, &w.to_vec(), sline),
-                    Err(e) => error_list.push(ErrorMsg { error_string: format!("{:?}", e), line: sline.line_num }),
+                    Ok(w) => insert_into_buffer(&mut ret, w.to_vec(), instruction_str, put_comments),
+                    Err(e) => error_list.push(ErrorMsg { error_string: format!("{:?}", e), line: *line_num }),
                 }
+            }
+            else
+            {
+                ret.push(Unprocessed(SourceLine { line_num: *line_num, instruction: instruction_str.to_string() }));
             }
         }
     }
 
-    let mut second_pass_buffer: Vec<WordPlusComment> = Vec::with_capacity(first_pass_buffer.len());
-    for instr in first_pass_buffer.iter_mut()
-    {
-        match instr
-        {
-            Processed(word) =>
-            {
-                second_pass_buffer.push(word.clone());
-            }
-            Unprocessed(sline) =>
-            {
-                let instruction_str = &sline.instruction;
-
-                let (_label, group) = tokenize_only_label(instruction_str)?;
-
-                //Ignore JR types
-                if matches!(group, BTYPE | JITYPE)
-                {
-                    let loop_label = instruction_str
-                        .split_ascii_whitespace()
-                        .last()
-                        .with_context(|| format!("Instruction '{}' is missing a label!'", instruction_str))?;
-
-                    let address = loop_hash_table.get(loop_label).with_context(|| {
-                        format!(
-                            "Label {loop_label} refers to a branch that doesn't exist! In instruction '{} on line {}'",
-                            instruction_str, sline.line_num
-                        )
-                    })?;
-
-                    //let instruction_str = replace_label(instruction_str, *address).context("Issue mapping label");
-                    let instruction_str = match replace_label(instruction_str, *address).context("Issue mapping label")
-                    {
-                        Ok(s) => s,
-                        Err(e) =>
-                        {
-                            error_list.push(ErrorMsg { error_string: format!("{:?}", e), line: sline.line_num });
-                            continue;
-                        }
-                    };
-
-                    let assembled = assemble(&instruction_str)
-                        .with_context(|| format!("Could not assemble '{instruction_str}' on line {}", sline.line_num));
-
-                    match assembled
-                    {
-                        Ok(w) =>
-                        {
-                            assert_eq!(w.to_vec().len(), 1);
-                            second_pass_buffer.push(WordPlusComment {
-                                word: *w.to_vec().last().unwrap(),
-                                comment: generate_instruction_string_comment(sline),
-                            });
-                        }
-                        Err(e) => error_list.push(ErrorMsg { error_string: format!("{:?}", e), line: sline.line_num }),
-                    }
-                }
-            }
-        }
-    }
-
-    if error_list.len() > 0
+    if !error_list.is_empty()
     {
         for ErrorMsg { error_string, line } in &error_list
         {
@@ -306,18 +198,116 @@ pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments
         bail!("Assembly Failed");
     }
 
-    Ok(second_pass_buffer)
+    Ok(ret)
+}
+//Build hash table.
+fn assemble_sourcelines_second_pass(instruction_vector: Vec<ProcessingState>) -> Result<(Vec<ProcessingState>, HashMap<String, u64>)>
+{
+    let mut ret: Vec<ProcessingState> = Vec::with_capacity(instruction_vector.len());
+    let mut loop_hash_table: HashMap<String, u64> = HashMap::new();
+    let mut number_of_labels = 0;
+
+    for (index, instruction) in instruction_vector.iter().enumerate()
+    {
+        match instruction
+        {
+            Processed(word_plus_comment) => ret.push(Processed(word_plus_comment.clone())),
+            Unprocessed(SourceLine { line_num, instruction: instruction_str }) =>
+            {
+                if is_flow_label(instruction_str)
+                {
+                    ensure!(
+                        !loop_hash_table.contains_key(&instruction_str[..instruction_str.len() - 1]),
+                        "There are two loop labels with the same name. Conflict is '{instruction_str}' on line {line_num}",
+                    );
+                    number_of_labels += 1;
+                    loop_hash_table.insert(instruction_str[..instruction_str.len() - 1].to_owned(), (index as u64) - number_of_labels);
+                    continue;
+                }
+            }
+        }
+    }
+    Ok((ret, loop_hash_table))
 }
 
 fn replace_label(instruction_str: &str, address: u64) -> Result<String>
 {
     let address_string: String = format!("{}:UINT", address);
-
     let mut beginning: Vec<&str> = instruction_str.split_ascii_whitespace().rev().skip(1).collect();
-    ensure!(
-        beginning.len() == 2,
-        "Label instruction is of improper format! Didn't spilt properly while mapping label. Was '{instruction_str}'"
-    );
+    ensure!(beginning.len() == 2, "Label instruction is of improper format! Didn't spilt properly while mapping label. Was '{instruction_str}'");
     beginning.push(&address_string);
     Ok(beginning.join(" "))
+}
+
+fn assemble_sourcelines_third_pass(
+    instruction_vector: Vec<ProcessingState>,
+    loop_hash_table: HashMap<String, u64>,
+    put_comments: bool,
+) -> Result<Vec<WordPlusComment>>
+{
+    let mut ret: Vec<WordPlusComment> = Vec::with_capacity(instruction_vector.len());
+    let mut error_list: Vec<ErrorMsg> = Vec::with_capacity(instruction_vector.len());
+
+    for instruction in instruction_vector
+    {
+        match instruction
+        {
+            Processed(word_plus_comment) => ret.push(word_plus_comment.clone()),
+            //Should only be the branch immediates now
+            Unprocessed(SourceLine { line_num, instruction: instruction_str }) =>
+            {
+                let (_label, group) = tokenize_only_label(&instruction_str)?;
+                assert_matches!(group, BTYPE | JITYPE);
+                let loop_label =
+                    instruction_str.split_ascii_whitespace().last().with_context(|| format!("Instruction '{}' is missing a label!'", instruction_str))?;
+
+                let address = loop_hash_table.get(loop_label).with_context(|| {
+                    format!("Label {loop_label} refers to a branch that doesn't exist! In instruction '{} on line {}'", instruction_str, line_num)
+                })?;
+
+                //let instruction_str = replace_label(instruction_str, *address).context("Issue mapping label");
+                let instruction_str = match replace_label(&instruction_str, *address).context("Issue mapping label")
+                {
+                    Ok(s) => s,
+                    Err(e) =>
+                    {
+                        error_list.push(ErrorMsg { error_string: format!("{:?}", e), line: line_num });
+                        continue;
+                    }
+                };
+
+                let assembled = assemble(&instruction_str).with_context(|| format!("Could not assemble '{instruction_str}' on line {}", line_num));
+
+                match assembled
+                {
+                    Ok(w) =>
+                    {
+                        assert_eq!(w.to_vec().len(), 1);
+                        ret.push(WordPlusComment {
+                            word: *w.to_vec().last().unwrap(),
+                            comment: generate_instruction_string_comment(&instruction_str, put_comments),
+                        });
+                    }
+                    Err(e) => error_list.push(ErrorMsg { error_string: format!("{:?}", e), line: line_num }),
+                }
+            }
+        }
+    }
+    if !error_list.is_empty()
+    {
+        for ErrorMsg { error_string, line } in &error_list
+        {
+            eprintln!("Error on line {:>05}: {}", line, error_string)
+        }
+        bail!("Assembly Failed");
+    }
+    Ok(ret)
+}
+
+pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments: bool) -> Result<Vec<WordPlusComment>>
+{
+    let first_pass = assemble_sourcelines_first_pass(instruction_vector, put_comments).context("Issue during first pass assembly")?;
+    let (second_pass, loop_hash_table) = assemble_sourcelines_second_pass(first_pass).context("Issue during second pass assembly")?;
+    let third_pass = assemble_sourcelines_third_pass(second_pass, loop_hash_table, put_comments).context("Issue during third pass assembly")?;
+    Ok(third_pass)
 }

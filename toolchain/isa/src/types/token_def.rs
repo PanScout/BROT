@@ -202,7 +202,7 @@ pub enum Operands
     },
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Copy)]
 pub struct TokenStruct
 {
     pub label: InstructionLabel,
