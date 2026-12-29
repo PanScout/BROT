@@ -1,4 +1,7 @@
-use crate::types::{TypeLabel, Word};
+use crate::{
+    types::{TypeLabel, Word},
+    utils::{extract_bits, insert_bits},
+};
 
 use super::*;
 use test_case::test_case;

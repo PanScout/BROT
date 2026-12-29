@@ -26,7 +26,7 @@ pub enum InstructionGroup
 }
 
 #[repr(u64)]
-#[derive(Debug, PartialEq, Eq, strum::Display, PartialOrd, Clone, Copy, TryFromPrimitive, IntoPrimitive, EnumString, IntoStaticStr)]
+#[derive(Debug, PartialEq, Eq, strum::Display, PartialOrd, Clone, Copy, TryFromPrimitive, IntoPrimitive, EnumString, IntoStaticStr, EnumIter)]
 #[allow(non_camel_case_types)]
 pub enum InstructionLabel
 {

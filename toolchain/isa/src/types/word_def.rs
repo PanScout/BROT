@@ -29,6 +29,11 @@ impl Word
         })
     }
 
+    pub fn destructure(&self) -> (TypeLabel, u40)
+    {
+        (self.tag, self.data)
+    }
+
     pub fn to_u64(self) -> u64
     {
         ((self.tag as u64) << 40) | (self.data.value())

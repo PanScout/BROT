@@ -11,6 +11,9 @@ use isa::{
 use std::{env, range::Range};
 mod parser;
 
+#[cfg(test)]
+mod tests;
+
 use bvm::bvm_def::*;
 
 const HELP_MESSAGE: &str = r"brot - Toolchain for the BROT ISA. Includes assembler and emulator.
@@ -55,11 +58,7 @@ impl Default for BasmArgs
 {
     fn default() -> Self
     {
-        Self {
-            input_file: String::default(),
-            output_file: "a.bvm".to_owned(),
-            output_encoding: EncodingType::default(),
-        }
+        Self { input_file: String::default(), output_file: "a.bvm".to_owned(), output_encoding: EncodingType::default() }
     }
 }
 
@@ -81,8 +80,7 @@ impl Default for BvmArgs
 fn read_bvm_hex_to_strings(input: &str) -> Result<Vec<Word>>
 {
     const HEX_LENGTH: usize = 12;
-    let file_as_string =
-        std::fs::read_to_string(input).with_context(|| format!("Could not open input file: {input}!"))?;
+    let file_as_string = std::fs::read_to_string(input).with_context(|| format!("Could not open input file: {input}!"))?;
 
     let mut string_bin: Vec<&str> = file_as_string.lines().collect();
     let mut word_vec: Vec<Word> = Vec::with_capacity(string_bin.len());
@@ -93,10 +91,7 @@ fn read_bvm_hex_to_strings(input: &str) -> Result<Vec<Word>>
         ensure!(!line_string.starts_with(r"//"), "Comment comes before instructions. Did you edit the binary file?");
         ensure!(!line_string.starts_with(r"\\"), "No backwards Slashes!");
         *line_string = line_string.split(r"//").next().unwrap().trim();
-        ensure!(
-            line_string.len() == HEX_LENGTH,
-            "Final hex string is of improper length. String was:\n'{line_string}'"
-        );
+        ensure!(line_string.len() == HEX_LENGTH, "Final hex string is of improper length. String was:\n'{line_string}'");
     }
 
     for line in string_bin
@@ -122,11 +117,8 @@ fn compile_and_go(args: Vec<String>) -> Result<()>
     let arg_struct = parser::bvm_args_parse(args, IS_COMPILE_AND_GO)?;
     let source_string = read_input(&arg_struct.input_file)?;
     let source_vector = clean_input(&source_string)?;
-    let instruction_vector: Vec<Word> = basm::assemble_sourcelines(&source_vector, PUT_COMMENTS)
-        .with_context(|| "ASSEMBLY FAILED")?
-        .iter()
-        .map(|wc| wc.word)
-        .collect();
+    let instruction_vector: Vec<Word> =
+        basm::assemble_sourcelines(&source_vector, PUT_COMMENTS).with_context(|| "ASSEMBLY FAILED")?.iter().map(|wc| wc.word).collect();
 
     println!("ASSEMBLY SUCCESSFUL");
     println!("Running..");
@@ -143,11 +135,9 @@ fn asm_invocation(args: Vec<String>) -> Result<()>
     let source_vec = clean_input(&source_string)?;
 
     let word_comment_vec = basm::assemble_sourcelines(&source_vec, put_comments).with_context(|| "ASSEMBLY FAILED")?;
-    let output_string: String =
-        word_comment_vec.iter().map(|wc| wc.to_hex(arg_struct.output_encoding)).collect::<Vec<String>>().join("\n");
+    let output_string: String = word_comment_vec.iter().map(|wc| wc.to_hex(arg_struct.output_encoding)).collect::<Vec<String>>().join("\n");
 
-    std::fs::write(&arg_struct.output_file, output_string)
-        .with_context(|| format!("Write to output file '{}' failed", arg_struct.output_file))?;
+    std::fs::write(&arg_struct.output_file, output_string).with_context(|| format!("Write to output file '{}' failed", arg_struct.output_file))?;
     println!("SUCESS: Wrote to '{}'", arg_struct.output_file);
     Ok(())
 }
