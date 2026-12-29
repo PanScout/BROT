@@ -23,13 +23,13 @@ pub enum ImmVal
 pub struct Imm
 {
     pub imm_val: ImmVal,
-    pub datatype: ImmTypeLabel,
+    pub tag: ImmTypeLabel,
 }
 impl Imm
 {
     fn sext_to_i40(&self) -> i40
     {
-        assert!(SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.datatype));
+        assert!(SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.tag));
         match self.imm_val
         {
             ImmVal::Short(uint) => i40::masked_new(((uint.value() as i64) << 46) >> 46),
@@ -41,7 +41,7 @@ impl Imm
     //TODO This is a sign extension bug
     pub fn to_u40(&self) -> u40
     {
-        if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.datatype)
+        if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.tag)
         {
             u40::masked_new(self.sext_to_i40())
         }
@@ -51,26 +51,12 @@ impl Imm
             {
                 ImmVal::Short(uint) =>
                 {
-                    if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.datatype)
-                    {
-                        u40::masked_new(self.sext_to_i40().value())
-                    }
-                    else
-                    {
-                        u40::new(uint.value() as u64)
-                    }
+                    if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.tag) { u40::masked_new(self.sext_to_i40().value()) } else { u40::new(uint.value() as u64) }
                 }
 
                 ImmVal::Long(uint) =>
                 {
-                    if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.datatype)
-                    {
-                        u40::masked_new(self.sext_to_i40().value())
-                    }
-                    else
-                    {
-                        u40::new(uint.value() as u64)
-                    }
+                    if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.tag) { u40::masked_new(self.sext_to_i40().value()) } else { u40::new(uint.value() as u64) }
                 }
                 ImmVal::Full(uint) => u40::new(uint.value()),
             }
@@ -79,7 +65,7 @@ impl Imm
 
     pub fn to_word(&self) -> Word
     {
-        Word { tag: TypeLabel::from(self.datatype), data: self.to_u40() }
+        Word { tag: TypeLabel::from(self.tag), data: self.to_u40() }
     }
 }
 

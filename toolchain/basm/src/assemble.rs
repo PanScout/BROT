@@ -39,9 +39,9 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
     {
         use isa::Operands::IType2;
 
-        let lower = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, LONG_IMM_VAL_FIELD).into())), datatype };
+        let lower = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, LONG_IMM_VAL_FIELD).into())), tag: datatype };
         let upper_range = BitRange::new(39, 17);
-        let upper = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, upper_range).into())), datatype };
+        let upper = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, upper_range).into())), tag: datatype };
 
         let li = Word::construct(InstructionLabel::LI, IType2 { rd, imm: lower });
         let lui = Word::construct(InstructionLabel::LUI, IType2 { rd, imm: upper });
@@ -78,7 +78,7 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
 
                 if let ImmVal::Full(full) = imm.imm_val
                 {
-                    let (li, lui) = split_full(rd, full, imm.datatype);
+                    let (li, lui) = split_full(rd, full, imm.tag);
                     LiLuiExpansion(li, lui, r_word)
                 }
                 else
@@ -94,7 +94,7 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
             ImmVal::Full(full) =>
             {
                 ensure!(op != InstructionLabel::LUI, "Can't expand LUI value into two instructions. Please use LI instead.");
-                let (li, lui) = split_full(rd, full, imm.datatype);
+                let (li, lui) = split_full(rd, full, imm.tag);
                 LiExpansion(li, lui)
             }
             _others @ ImmVal::Short(_) | _others @ ImmVal::Long(_) => Single(Word::construct(op, IType2 { rd, imm })),

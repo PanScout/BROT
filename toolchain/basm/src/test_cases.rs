@@ -108,7 +108,7 @@ use isa::types::token_def::ImmVal::Short;
 fn process_imm_accepts(input: &str, label: isa::types::ImmTypeLabel) -> ImmVal
 {
     let imm = process_imm(InstructionLabel::ADD, &format!("{input}:{}", <&str>::from(label))).unwrap();
-    assert_eq!(imm.datatype, label);
+    assert_eq!(imm.tag, label);
     imm.imm_val
 }
 

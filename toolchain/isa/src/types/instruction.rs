@@ -3,19 +3,7 @@ use num_enum::{IntoPrimitive, TryFromPrimitive};
 use strum::{EnumCount, EnumIter, EnumString, IntoStaticStr};
 
 #[repr(u8)]
-#[derive(
-    Debug,
-    PartialEq,
-    Eq,
-    Clone,
-    Copy,
-    strum::Display,
-    TryFromPrimitive,
-    IntoPrimitive,
-    EnumString,
-    IntoStaticStr,
-    EnumCount,
-)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, strum::Display, TryFromPrimitive, IntoPrimitive, EnumString, IntoStaticStr, EnumCount)]
 pub enum InstructionGroup
 {
     //These are grouped by argument format
@@ -38,19 +26,7 @@ pub enum InstructionGroup
 }
 
 #[repr(u64)]
-#[derive(
-    Debug,
-    PartialEq,
-    Eq,
-    strum::Display,
-    PartialOrd,
-    Clone,
-    Copy,
-    TryFromPrimitive,
-    IntoPrimitive,
-    EnumString,
-    IntoStaticStr,
-)]
+#[derive(Debug, PartialEq, Eq, strum::Display, PartialOrd, Clone, Copy, TryFromPrimitive, IntoPrimitive, EnumString, IntoStaticStr)]
 #[allow(non_camel_case_types)]
 pub enum InstructionLabel
 {
@@ -225,8 +201,7 @@ impl InstructionLabel
 
             // THREE ARG
             //Format is RD, RS1, RS2
-            ADD | SUB | XOR | OR | AND | SHL | SHR | SLT | SEQ | MUL | MULH | EXTB | MAX | MIN | DIV | REM | SGT
-            | TAGEQ => (Three, RTYPE),
+            ADD | SUB | XOR | OR | AND | SHL | SHR | SLT | SEQ | MUL | MULH | EXTB | MAX | MIN | DIV | REM | SGT | TAGEQ => (Three, RTYPE),
 
             //Format is RD, RS1, Imm
             ADDI | SUBI | MULI | XORI | SEQI | ORI | ANDI | SHRI | SHLI | SLTI | SGTI | TAGEQI => (Three, ITYPE),
@@ -276,8 +251,7 @@ impl InstructionLabel
             .with_context(|| format!("Could not convert {self} to an ITYPE, does not does not have an I suffix"))?
             .to_string();
 
-        InstructionLabel::try_from(instruction.as_str())
-            .with_context(|| format!("Could not map {instruction} to an RTYPE!"))
+        InstructionLabel::try_from(instruction.as_str()).with_context(|| format!("Could not map {instruction} to an RTYPE!"))
 
         // use InstructionLabel::*;
         // match self

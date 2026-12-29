@@ -24,8 +24,7 @@ impl Word
         ensure!(bin >> 46 == 0, "Binary value of {bin} is too large to be a valid word");
 
         Ok(Word {
-            tag: TypeLabel::try_from_primitive(extract_bits_u64(bin, TAG_FIELD))
-                .with_context(|| format!("Could not map binary value '{:X}' to word", bin))?,
+            tag: TypeLabel::try_from_primitive(extract_bits_u64(bin, TAG_FIELD)).with_context(|| format!("Could not map binary value '{:X}' to word", bin))?,
             data: u40::new(extract_bits_u64(bin, DATA_FIELD)),
         })
     }
@@ -145,8 +144,7 @@ impl Word
             "Trying to extract target type of a CONVERT on a non-CONVERT instruction. Instruction is {}",
             label
         );
-        TypeLabel::try_from_primitive(target_type.value() as u64)
-            .with_context(|| format!("C-type instruction has invalid target type of '{}'", target_type))
+        TypeLabel::try_from_primitive(target_type.value() as u64).with_context(|| format!("C-type instruction has invalid target type of '{}'", target_type))
     }
 
     fn get_imm(self) -> Result<Imm>
@@ -154,28 +152,23 @@ impl Word
         use crate::types::InstructionGroup::*;
         let label = self.get_label().context("Couldn't decode label in get_imm")?;
         let group = label.group();
-        assert!(
-            matches!(group, ITYPE | BTYPE | JITYPE | VMITYPE | MITYPE),
-            "Trying to get immediate for {label} which does not have an immediate field!"
-        );
+        assert!(matches!(group, ITYPE | BTYPE | JITYPE | VMITYPE | MITYPE), "Trying to get immediate for {label} which does not have an immediate field!");
         Ok(
             if LONG_IMM_INSTRUCTIONS.contains(&label)
             {
                 let imm_val = ImmVal::Long(u23::masked_new(extract_bits(self.data, LONG_IMM_VAL_FIELD)));
                 let imm_type_bits = extract_bits(self.data, LONG_IMM_TAG_FIELD).value();
-                let imm_type = ImmTypeLabel::try_from_primitive(imm_type_bits).with_context(|| {
-                    format!("Could not map Imm type bits in get_imm call to type label, got '{imm_type_bits:04b}', ")
-                })?;
-                Imm { imm_val, datatype: imm_type }
+                let imm_type = ImmTypeLabel::try_from_primitive(imm_type_bits)
+                    .with_context(|| format!("Could not map Imm type bits in get_imm call to type label, got '{imm_type_bits:04b}', "))?;
+                Imm { imm_val, tag: imm_type }
             }
             else
             {
                 let imm_val = ImmVal::Short(u18::masked_new(extract_bits(self.data, SHORT_IMM_VAL_FIELD)));
                 let imm_type_bits = extract_bits(self.data, SHORT_IMM_TAG_FIELD).value();
-                let imm_type = ImmTypeLabel::try_from_primitive(imm_type_bits).with_context(|| {
-                    format!("Could not map Imm type bits in get_imm call to type label, got '{imm_type_bits:04b}', ")
-                })?;
-                Imm { imm_val, datatype: imm_type }
+                let imm_type = ImmTypeLabel::try_from_primitive(imm_type_bits)
+                    .with_context(|| format!("Could not map Imm type bits in get_imm call to type label, got '{imm_type_bits:04b}', "))?;
+                Imm { imm_val, tag: imm_type }
             },
         )
     }
@@ -183,10 +176,8 @@ impl Word
     fn get_label(self) -> Result<InstructionLabel>
     {
         let bin = self.data;
-        let label =
-            InstructionLabel::try_from_primitive(extract_bits(bin, OPCODE_FIELD).value()).with_context(|| {
-                format!("Couldn't map opcode to instruction! Opcode value was {:X}", extract_bits(bin, OPCODE_FIELD))
-            })?;
+        let label = InstructionLabel::try_from_primitive(extract_bits(bin, OPCODE_FIELD).value())
+            .with_context(|| format!("Couldn't map opcode to instruction! Opcode value was {:X}", extract_bits(bin, OPCODE_FIELD)))?;
         Ok(label)
     }
 
@@ -366,9 +357,7 @@ impl Word
     pub fn set_imm(&mut self, imm: Imm)
     {
         let op_bits = extract_bits(self.data, OPCODE_FIELD).value();
-        let label = InstructionLabel::try_from(op_bits)
-            .context("While trying to set immediate could not decode opcode into a label")
-            .unwrap();
+        let label = InstructionLabel::try_from(op_bits).context("While trying to set immediate could not decode opcode into a label").unwrap();
 
         use InstructionLabel::*;
         match imm.imm_val
@@ -379,21 +368,18 @@ impl Word
                 assert_eq!(extract_bits(self.data, SHORT_IMM_VAL_FIELD), ZERO);
                 self.data = insert_bits(self.data, uint.value() as u64, SHORT_IMM_VAL_FIELD);
                 assert_eq!(extract_bits(self.data, SHORT_IMM_TAG_FIELD), ZERO);
-                self.data = insert_bits(self.data, imm.datatype.into(), SHORT_IMM_TAG_FIELD);
+                self.data = insert_bits(self.data, imm.tag.into(), SHORT_IMM_TAG_FIELD);
             }
             ImmVal::Long(uint) =>
             {
                 assert_eq!(extract_bits(self.data, LONG_IMM_VAL_FIELD), ZERO);
                 self.data = insert_bits(self.data, uint.value() as u64, LONG_IMM_VAL_FIELD);
                 assert_eq!(extract_bits(self.data, LONG_IMM_TAG_FIELD), ZERO);
-                self.data = insert_bits(self.data, imm.datatype.into(), LONG_IMM_TAG_FIELD);
+                self.data = insert_bits(self.data, imm.tag.into(), LONG_IMM_TAG_FIELD);
             }
             ImmVal::Full(_) =>
             {
-                panic!(
-                    "Trying to set a FULL immediate for a '{self:?}' which is a '{}' this should have been expanded",
-                    label
-                )
+                panic!("Trying to set a FULL immediate for a '{self:?}' which is a '{}' this should have been expanded", label)
             }
         };
     }
@@ -671,10 +657,7 @@ impl TryFrom<&str> for Word
         const RADIX: u32 = 16;
 
         let bin: arbitrary_int::u46 = arbitrary_int::u46::try_new(u64::from_str_radix(hex, RADIX)?)?;
-        let ret = Word {
-            tag: TypeLabel::try_from_primitive(extract_bits_u64(bin.value(), TAG_FIELD).value())?,
-            data: u40::masked_new(bin),
-        };
+        let ret = Word { tag: TypeLabel::try_from_primitive(extract_bits_u64(bin.value(), TAG_FIELD).value())?, data: u40::masked_new(bin) };
         ensure!(ret.tag == TypeLabel::INSTRUCTION, "Instruction is not an instruction type, is {}", ret.tag);
         Ok(ret)
     }

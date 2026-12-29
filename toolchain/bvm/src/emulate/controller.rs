@@ -3,6 +3,7 @@ use std::{assert_matches, os::macos::raw::stat};
 use anyhow::{Context, Ok, bail, ensure};
 use arbitrary_int::u40;
 use isa::{
+    ImmTypeLabel,
     InstructionLabel::{self, INSRTB, RESMOD, RESSAT, SSAT},
     Operands, Reg, TypeLabel, Word,
     constants::{BitRange, ONE, ROM_SIZE, ZERO},
@@ -33,11 +34,7 @@ impl BvmState
     fn set_flag_with_reg(&mut self, label: &InstructionLabel, rs1: Reg) -> Result<()>
     {
         let status_to_write = self.read_gpr(rs1);
-        ensure!(
-            status_to_write.tag == TypeLabel::BOOL,
-            "Trying to write a non-BOOL to a status reg: {}",
-            status_to_write.tag
-        );
+        ensure!(status_to_write.tag == TypeLabel::BOOL, "Trying to write a non-BOOL to a status reg: {}", status_to_write.tag);
         assert_matches!(status_to_write.data, ZERO | ONE, "BOOL is not a 0/1 got {}", status_to_write.data);
         match label
         {
@@ -66,10 +63,7 @@ impl BvmState
             {
                 let rd_type = self.read_gpr(rd).tag;
                 let imm_type = a.tag;
-                ensure!(
-                    rd_type == imm_type,
-                    "Cannot use LUI on a target register of a different type! RD was {rd_type}, LUI was {imm_type}"
-                );
+                ensure!(rd_type == imm_type, "Cannot use LUI on a target register of a different type! RD was {rd_type}, LUI was {imm_type}");
                 let br_lower = BitRange::new(16, 0);
                 let rd_lower = extract_bits(self.read_gpr(rd).data, br_lower);
                 let imm_upper = a.data << 17;
@@ -165,6 +159,7 @@ impl BvmState
             .with_context(|| format!("Couldn't disassemble instruction at PC:{}", self.pc))?;
 
         let label = &token.label;
+        let mut next_pc = self.pc + 1;
         match token.operands
         {
             Operands::RType4 { rd, rs1, rs2, rs3 } =>
@@ -173,8 +168,7 @@ impl BvmState
                 let b = self.read_gpr(rs2);
                 let c = self.read_gpr(rs3);
 
-                let result =
-                    BvmState::execute_tri_arimethic(label, &a, &b, &c).context("Issue with trinary instruction")?;
+                let result = BvmState::execute_tri_arimethic(label, &a, &b, &c).context("Issue with trinary instruction")?;
                 self.update_with_alu_result(&result, rd);
             }
             Operands::RType3 { rd, rs1, rs2 } =>
@@ -218,11 +212,49 @@ impl BvmState
             {
                 self.set_reg_with_flag(label, rd);
             }
-            Operands::JIType1 { imm } => todo!(),
-            Operands::Jtype1 { rs1 } => todo!(),
-            Operands::JItype2 { rd, imm } => todo!(),
-            Operands::Jtype2 { rd, rs1 } => todo!(),
-            Operands::Btype2 { rs1, imm } => todo!(),
+            Operands::JIType1 { imm } =>
+            {
+                let jump_address = imm.to_word().data.value() as usize;
+                ensure!(imm.tag == ImmTypeLabel::UINT, "Trying to jump using a non UINT type, type was {}", imm.tag);
+                next_pc = jump_address;
+            }
+            Operands::Jtype1 { rs1 } =>
+            {
+                let jump_address = self.read_gpr(rs1);
+                ensure!(jump_address.tag == TypeLabel::UINT, "Trying to jump on a non-UINT type, type was {}", jump_address.tag);
+                next_pc = jump_address.data.value() as usize;
+            }
+            Operands::JItype2 { rd, imm } =>
+            {
+                let return_address = Word { tag: TypeLabel::UINT, data: u40::new(self.pc as u64) };
+                self.write_gpr(return_address, rd);
+
+                let jump_address = imm.to_word().data.value() as usize;
+                next_pc = jump_address;
+            }
+            Operands::Jtype2 { rd, rs1 } =>
+            {
+                let return_address = Word { tag: TypeLabel::UINT, data: u40::new(self.pc as u64) };
+                self.write_gpr(return_address, rd);
+
+                let jump_address = self.read_gpr(rs1);
+                ensure!(jump_address.tag == TypeLabel::UINT, "Trying to jump on a non-UINT type, type was {}", jump_address.tag);
+                next_pc = jump_address.data.value() as usize;
+            }
+            Operands::Btype2 { rs1, imm } =>
+            {
+                let jump_address = imm.to_word().data.value() as usize;
+                ensure!(imm.tag == ImmTypeLabel::UINT, "Trying to jump using a non UINT type, type was {}", imm.tag);
+
+                let branch_flag = self.read_gpr(rs1);
+                ensure!(branch_flag.tag == TypeLabel::BOOL, "Can only branch on BOOL types, got {}", branch_flag.tag);
+
+                let bool_val = branch_flag.data.value() != 0;
+                if (*label == InstructionLabel::BT && bool_val) || (*label == InstructionLabel::BF && !bool_val)
+                {
+                    next_pc = jump_address;
+                }
+            }
             Operands::VRtype2 { rd, vs1 } => todo!(),
             Operands::VMtype3 { vd, vs1, rs2 } => todo!(),
             Operands::VMItype3 { vd, vs1, imm } => todo!(),
@@ -233,7 +265,7 @@ impl BvmState
             Operands::VRType4 { vd, vs1, rs2, rs3 } => todo!(),
             Operands::RVRType2 { vd, vs1 } => todo!(),
         }
-        self.pc += 1;
+        self.pc = next_pc;
         Ok(())
     }
 
@@ -246,8 +278,7 @@ impl BvmState
         {
             if trace_flag && print_range.contains(&self.pc)
             {
-                self.print_status(&mut trace_buf)
-                    .with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
+                self.print_status(&mut trace_buf).with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
             }
             self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
         }
@@ -259,8 +290,7 @@ impl BvmState
 
         if let Some(trace_path) = trace_file_name
         {
-            std::fs::write(trace_path, trace_buf)
-                .with_context(|| format!("Issue writing trace to path {trace_path}"))?;
+            std::fs::write(trace_path, trace_buf).with_context(|| format!("Issue writing trace to path {trace_path}"))?;
         }
         Ok(())
     }

@@ -554,5 +554,5 @@ pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
             bail!("Unsigned Immediate {val} is too large to fit into a 40 bit word! ");
         }
     };
-    Ok(Imm { imm_val, datatype: imm_type })
+    Ok(Imm { imm_val, tag: imm_type })
 }
