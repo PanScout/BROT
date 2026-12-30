@@ -269,6 +269,15 @@ impl BvmState
         self.pc = next_pc;
         Ok(())
     }
+    pub fn execute_code_no_trace(&mut self) -> Result<()>
+    {
+        while self.pc < std::cmp::min(ROM_SIZE, self.highest_code_addr)
+        {
+            self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
+        }
+
+        Ok(())
+    }
 
     pub fn execute_code(&mut self, print_range: std::range::Range<usize>, trace_file_name: Option<&str>) -> Result<()>
     {

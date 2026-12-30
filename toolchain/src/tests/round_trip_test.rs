@@ -245,7 +245,16 @@ fn random_full_integral() -> impl Strategy<Value = String>
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(100_000))]
     #[test]
-    fn test_li_with_shorts(gpr in gpr(), imm in random_long_integral())
+    fn test_li_with_longs(gpr in gpr(), imm in random_long_integral())
+    {
+        let instruction = format!("LI {} {}", gpr, imm);
+        let result = round_trip(&instruction);
+        prop_assert!(result.is_ok(), "Valid input {} was an error!", instruction);
+        let (before, after) = result.unwrap();
+        prop_assert_eq!(before, after, "Before and after don't match!");
+    }
+    #[test]
+    fn test_li_with_shorts(gpr in gpr(), imm in random_short_integral())
     {
         let instruction = format!("LI {} {}", gpr, imm);
         let result = round_trip(&instruction);
@@ -264,14 +273,10 @@ proptest! {
 
         let mut vm = BvmState::default();
         prop_assert!(vm.insert_code(code).is_ok());
+        prop_assert!(vm.execute_code_no_trace().is_ok());
         let r0_word = vm.read_gpr(Reg(u5::new(0)));
         let imm_val: u40 = u40::new(imm.split(":").next().unwrap().parse::<u64>().unwrap());
         prop_assert!(imm_val == r0_word.data);
-
-
-
-
-
     }
 
 }

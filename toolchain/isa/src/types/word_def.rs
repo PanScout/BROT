@@ -6,7 +6,10 @@ use num_enum::TryFromPrimitive;
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::utils::{extract_bits, extract_bits_u64, insert_bits};
+use crate::{
+    InstructionLabel::LI,
+    utils::{extract_bits, extract_bits_u64, insert_bits},
+};
 
 use anyhow::{Context, Ok, Result, ensure};
 
@@ -159,7 +162,7 @@ impl Word
         let group = label.group();
         assert_matches!(group, ITYPE | BTYPE | JITYPE | VMITYPE | MITYPE, "Trying to get immediate for {label} which does not have an immediate field!");
         Ok(
-            if LONG_IMM_INSTRUCTIONS.contains(&label)
+            if LONG_IMM_INSTRUCTIONS.contains(&label) || matches!(label, LI)
             {
                 let imm_val = ImmVal::Long(u23::masked_new(extract_bits(self.data, LONG_IMM_VAL_FIELD)));
                 let imm_type_bits = extract_bits(self.data, LONG_IMM_TAG_FIELD).value();

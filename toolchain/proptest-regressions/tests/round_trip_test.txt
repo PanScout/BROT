@@ -1,1 +1,3 @@
 cc 691c2f5bf2e87dc2eaa8e0d28c7dcd2f38af77261f940ce333e091b6e6041137 # shrinks to gpr = "R0", imm = "0:UMOD"
+cc 627c33bffd4eea925b16b6883f12acaca565628616e7b2bca5bcf7cc97f42bb2 # shrinks to gpr = "R0", imm = "-131073:SMOD"
+cc cd0efd2f29d06975185ae596e8565817ebf7fbfd944a0bf7f8ce3fea3a26c8f7 # shrinks to imm = "-4194305:SMOD"

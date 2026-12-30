@@ -5,7 +5,7 @@ use std::str::FromStr;
 use arbitrary_int::traits::Integer;
 use arbitrary_int::{u4, u5, u18, u23, u40};
 use isa::ImmTypeLabel::{Q7_32, Q15_24, Q19_20, Q23_16, SPACKED, UPACKED};
-use isa::InstructionLabel::LUI;
+use isa::InstructionLabel::{LI, LUI};
 use isa::Operands::{JItype2, Jtype1, QRtype1};
 use isa::constants::{
     LONG_IMM_INSTRUCTIONS, MAX_OP_COUNT, SIGNED_FULL_RANGE, SIGNED_LONG_RANGE, SIGNED_SHORT_RANGE, UNSIGNED_FULL_RANGE, UNSIGNED_LONG_RANGE,
@@ -394,17 +394,35 @@ fn check_tokens(token: &TokenStruct) -> Result<()>
 
 fn choose_imm_val_form(label: InstructionLabel, imm_type: ImmTypeLabel, val: u64) -> Result<ImmVal>
 {
+    //Instructions that are ALWAYS longs
     let imm_val = if LONG_IMM_INSTRUCTIONS.contains(&label)
     {
         ensure!(UNSIGNED_LONG_RANGE.contains(&val) || SIGNED_LONG_RANGE.contains(&(val as i64)), "Cannot fit immediate into {label}, too large");
         ImmVal::Long(u23::masked_new(val))
     }
-    //LUIs hold 17 upper bits need a seperate case
+    //LUIs hold 17 upper bits need a seperate case, they are always 17 bits.
     else if matches!(label, LUI)
     {
         ensure!(UNSIGNED_LUI_RANGE.contains(&(val as i64)) || SIGNED_LUI_RANGE.contains(&(val as i64)), "Cannot fit immediate into LUI, too large");
         ImmVal::Short(u18::masked_new(val))
     }
+    //LI's are always atleast LONG but can be a FULL.
+    else if matches!(label, LI)
+    {
+        if UNSIGNED_LONG_RANGE.contains(&val) || SIGNED_LONG_RANGE.contains(&(val as i64))
+        {
+            ImmVal::Long(u23::masked_new(val as u32))
+        }
+        else if UNSIGNED_FULL_RANGE.contains(&val) || SIGNED_FULL_RANGE.contains(&(val as i64))
+        {
+            ImmVal::Full(u40::masked_new(val))
+        }
+        else
+        {
+            bail!("LI immediate {val}:{imm_type} is too large to fit! More than 40 bits needed!");
+        }
+    }
+    //Packed Values are always expanded
     else if matches!(imm_type, UPACKED | SPACKED)
     {
         ensure!(UNSIGNED_FULL_RANGE.contains(&val));
