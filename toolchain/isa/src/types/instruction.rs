@@ -159,7 +159,7 @@ pub enum InstructionLabel
 
 impl InstructionLabel
 {
-    fn get_arg_count_and_group(&self) -> (ArgCount, InstructionGroup)
+    pub fn get_arg_count_and_group(&self) -> (ArgCount, InstructionGroup)
     {
         use ArgCount::*;
         use InstructionGroup::*;

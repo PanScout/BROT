@@ -7,14 +7,15 @@ use arbitrary_int::{u4, u5, u18, u23, u40};
 use isa::ImmTypeLabel::{Q7_32, Q15_24, Q19_20, Q23_16, SPACKED, UPACKED};
 use isa::Operands::{JItype2, Jtype1, QRtype1};
 use isa::constants::{
-    LONG_IMM_INSTRUCTIONS, MAX_OP_COUNT, SIGNED_FULL_RANGE, SIGNED_LONG_RANGE, SIGNED_SHORT_RANGE, UNSIGNED_FULL_RANGE,
-    UNSIGNED_LONG_RANGE, UNSIGNED_SHORT_RANGE,
+    LONG_IMM_INSTRUCTIONS, MAX_OP_COUNT, SIGNED_FULL_RANGE, SIGNED_LONG_RANGE, SIGNED_SHORT_RANGE, UNSIGNED_FULL_RANGE, UNSIGNED_LONG_RANGE,
+    UNSIGNED_SHORT_RANGE,
 };
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct};
-use isa::{InstructionGroup, Reg, VReg};
+use isa::{InstructionGroup, Reg, VReg, instruction};
 
 use anyhow::{Context, Ok, Result, bail, ensure};
 use smallvec::SmallVec;
+type OpVec<'a> = SmallVec<[&'a str; 10]>;
 
 use crate::ProcessingState::{self, Unprocessed};
 
@@ -27,8 +28,7 @@ pub struct SourceLine
 
 pub fn read_input(input_path: &str) -> Result<String>
 {
-    let mut source_string =
-        std::fs::read_to_string(input_path).with_context(|| format!("Failed to read input file '{}'", input_path))?;
+    let mut source_string = std::fs::read_to_string(input_path).with_context(|| format!("Failed to read input file '{}'", input_path))?;
 
     ensure!(source_string.is_ascii(), "Source file can only contain ASCII characters!");
 
@@ -74,6 +74,37 @@ pub fn clean_input(source_str: &str) -> Result<Vec<ProcessingState>>
 
     Ok(file_as_vec)
 }
+
+fn spilt_into_operands(instruction: &str) -> OpVec
+{
+    //Reasoning: Most instructions you can spilt on white space easily
+    // like ADD r2 r3 r4. Packed however will spilt wrong ([5, 4 , 3 ,2 ,1]) because it contains
+    // whitespace. Also single instructions like HALT don't have any whitespace
+    let operands: OpVec = if instruction.contains('[') && instruction.contains('[')
+    {
+        let idx = instruction.find('[').unwrap();
+        let mut before_packed: OpVec = instruction[..idx].split_ascii_whitespace().collect();
+        let after_packed: &str = &instruction[idx..];
+        before_packed.push(after_packed);
+        before_packed
+    }
+    else if instruction.chars().any(char::is_whitespace)
+    {
+        let spilt_instruction: OpVec = instruction.split_ascii_whitespace().collect();
+        spilt_instruction
+    }
+    else
+    {
+        let mut single: OpVec = SmallVec::default();
+        single.push(instruction);
+        single
+    }
+    .iter()
+    .map(|s| s.strip_suffix(',').unwrap_or(s))
+    .collect();
+
+    operands
+}
 //Break the string form of an instruction into a struct of enums and ints.
 pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
 {
@@ -102,42 +133,19 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
         Ok(VReg(u5::new(reg.value())))
     }
 
-    let (mnemonic, rest) = instruction
-        .split_once(|c: char| char::is_ascii_whitespace(&c))
-        .map(|s| (s.0.trim_ascii(), s.1.trim_ascii()))
-        .with_context(|| format!("No whitespace found in '{instruction}'"))?;
+    let instruction = instruction.trim_ascii();
+    assert!(!instruction.is_empty(), "Inputted string was just whitespace!");
 
-    let instruction_label = InstructionLabel::from_str(mnemonic)
-        .with_context(|| format!("Couldn't convert label to instruction. mmnemonic was {mnemonic}"))?;
-
-    let operands: SmallVec<[&str; MAX_OP_COUNT]> = if rest.contains('[') && rest.contains(']')
-    {
-        if let Some(idx) = rest.find("[")
-        {
-            let mut before_packed: SmallVec<[&str; MAX_OP_COUNT]> =
-                rest[0..idx].split_ascii_whitespace().map(|s| s.trim_ascii()).collect();
-            let after_packed: &str = &rest[idx..];
-            before_packed.push(after_packed);
-            before_packed
-        }
-        else
-        {
-            bail!("Could not extract information from packed. Seems to missing ':'. String is '{rest}'")
-        }
-    }
-    else
-    {
-        rest.split_ascii_whitespace().map(|s| s.trim_ascii()).collect()
-    };
-
-    let operands: SmallVec<[&str; MAX_OP_COUNT]> = operands.iter().map(|s| s.strip_suffix(',').unwrap_or(s)).collect();
-
-    let op_count = operands.len();
+    let mut operands: OpVec = spilt_into_operands(instruction);
+    let instruction_label =
+        InstructionLabel::from_str(operands.first().context("Input was empty!")?).with_context(|| format!("Could not map '{instruction}' to a label"))?;
+    operands.remove(0);
+    let operands = operands;
 
     use isa::InstructionGroup::*;
 
-    let arg_count = instruction_label.get_arg_count();
-    let group = instruction_label.group();
+    let (arg_count, group) = instruction_label.get_arg_count_and_group();
+    let op_count = operands.len();
 
     ensure!(
         op_count == u32::from(instruction_label.get_arg_count()) as usize,
@@ -327,12 +335,9 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
 
 pub fn tokenize_only_label(instruction: &str) -> Result<(InstructionLabel, InstructionGroup)>
 {
-    let label_str = instruction
-        .split_whitespace()
-        .next()
-        .with_context(|| format!("Could not grab instruction label in first pass. Instruction was '{instruction}' "))?;
-    let label = InstructionLabel::try_from(label_str)
-        .with_context(|| format!("Could not map {label_str} to instruction in first pass"))?;
+    let label_str =
+        instruction.split_whitespace().next().with_context(|| format!("Could not grab instruction label in first pass. Instruction was '{instruction}' "))?;
+    let label = InstructionLabel::try_from(label_str).with_context(|| format!("Could not map {label_str} to instruction in first pass"))?;
     let group = label.group();
     Ok((label, group))
 }
@@ -393,8 +398,8 @@ pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
         .with_context(|| format!("Could not spilt immediate string '{imm_str}', missing ':' or type"))
         .map(|(s1, s2)| (s1.strip_suffix(';').unwrap_or(s1), s2.strip_suffix(';').unwrap_or(s2)))?;
 
-    let imm_type: ImmTypeLabel = ImmTypeLabel::from_str(imm_type_str)
-        .with_context(|| format!("Couldn't convert immediate type. Immediate was '{}'", imm_type_str))?;
+    let imm_type: ImmTypeLabel =
+        ImmTypeLabel::from_str(imm_type_str).with_context(|| format!("Couldn't convert immediate type. Immediate was '{}'", imm_type_str))?;
 
     let (digits, base): (&str, u32) = if let Some(d) = imm_data_str.strip_prefix("0X")
     {
@@ -411,9 +416,7 @@ pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
 
     let parsed_fixed = |frac_bits: u64| -> Result<u64> {
         ensure!(base == 10, "Fixed-point immediates must be base 10, got {base}");
-        let float_repr: f64 = digits
-            .parse()
-            .with_context(|| format!("\nCouldn't parse fixed-point immediate '{digits} of type {imm_type}'"))?;
+        let float_repr: f64 = digits.parse().with_context(|| format!("\nCouldn't parse fixed-point immediate '{digits} of type {imm_type}'"))?;
         let scaled = (float_repr * (1u64 << frac_bits) as f64).round();
         Ok(scaled as i64 as u64)
     };
@@ -422,23 +425,13 @@ pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
         // 5,4,3,2,1
         let mut ret = 0u64;
         let mut packed_vals: SmallVec<[&str; 5]> = imm_data_str.split(',').map(|s| s.trim_ascii()).collect();
-        ensure!(
-            packed_vals.len() == 5,
-            "Signed packed did not parse properly got {} lanes instead of 5",
-            packed_vals.len()
-        );
-        packed_vals[0] = packed_vals[0]
-            .strip_prefix('[')
-            .with_context(|| format!("No opening brace for signed packed immediate: {:?}.", packed_vals))?;
-        packed_vals[4] = packed_vals[4]
-            .strip_suffix(']')
-            .with_context(|| format!("No closing brace for signed packed immediate: {:?}", packed_vals))?;
+        ensure!(packed_vals.len() == 5, "Signed packed did not parse properly got {} lanes instead of 5", packed_vals.len());
+        packed_vals[0] = packed_vals[0].strip_prefix('[').with_context(|| format!("No opening brace for signed packed immediate: {:?}.", packed_vals))?;
+        packed_vals[4] = packed_vals[4].strip_suffix(']').with_context(|| format!("No closing brace for signed packed immediate: {:?}", packed_vals))?;
 
         for (i, v) in packed_vals.iter().enumerate()
         {
-            let v_i8: i8 = v
-                .parse::<i8>()
-                .with_context(|| format!("Cannot process signed packed value {v}, does not fit into i8"))?;
+            let v_i8: i8 = v.parse::<i8>().with_context(|| format!("Cannot process signed packed value {v}, does not fit into i8"))?;
             ret |= (v_i8 as u8 as u64) << (32 - (8 * i));
         }
 
@@ -449,24 +442,14 @@ pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
         // 5,4,3,2,1
         let mut ret = 0u64;
         let mut packed_vals: SmallVec<[&str; 5]> = imm_data_str.split(',').map(|s| s.trim_ascii()).collect();
-        ensure!(
-            packed_vals.len() == 5,
-            "Unsigned packed did not parse properly got {} lanes instead of 5",
-            packed_vals.len()
-        );
+        ensure!(packed_vals.len() == 5, "Unsigned packed did not parse properly got {} lanes instead of 5", packed_vals.len());
 
-        packed_vals[0] = packed_vals[0]
-            .strip_prefix('[')
-            .with_context(|| format!("No opening brace for unsigned packed immediate {:?}", packed_vals))?;
-        packed_vals[4] = packed_vals[4]
-            .strip_suffix(']')
-            .with_context(|| format!("No closing brace for unsigned packed immediate '{:?}'", packed_vals))?;
+        packed_vals[0] = packed_vals[0].strip_prefix('[').with_context(|| format!("No opening brace for unsigned packed immediate {:?}", packed_vals))?;
+        packed_vals[4] = packed_vals[4].strip_suffix(']').with_context(|| format!("No closing brace for unsigned packed immediate '{:?}'", packed_vals))?;
 
         for (i, v) in packed_vals.iter().enumerate()
         {
-            let v_u8: u8 = v
-                .parse::<u8>()
-                .with_context(|| format!("Cannot process unsigned packed value {v}, does not fit into u8."))?;
+            let v_u8: u8 = v.parse::<u8>().with_context(|| format!("Cannot process unsigned packed value {v}, does not fit into u8."))?;
             ret |= (v_u8 as u64) << (32 - (8 * i));
         }
 
@@ -484,19 +467,15 @@ pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
                 bail!("Invalid bool, only TRUE and FALSE are valid. Got {_others}");
             }
         },
-        ImmTypeLabel::UINT | ImmTypeLabel::UMOD => u64::from_str_radix(digits, base).with_context(|| {
-            format!("Could not map immediate digits '{digits} of type '{imm_type}' to number. Failed to decode base.")
-        })?,
-        ImmTypeLabel::SINT | ImmTypeLabel::SMOD => i64::from_str_radix(digits, base).with_context(|| {
-            format!("Could not map immediate digits '{digits} of type '{imm_type}' to number. Failed to decode base.")
-        })? as u64,
+        ImmTypeLabel::UINT | ImmTypeLabel::UMOD => u64::from_str_radix(digits, base)
+            .with_context(|| format!("Could not map immediate digits '{digits} of type '{imm_type}' to number. Failed to decode base."))?,
+        ImmTypeLabel::SINT | ImmTypeLabel::SMOD => i64::from_str_radix(digits, base)
+            .with_context(|| format!("Could not map immediate digits '{digits} of type '{imm_type}' to number. Failed to decode base."))?
+            as u64,
         ImmTypeLabel::Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 => parsed_fixed(imm_type.get_fixed_frac())?,
         ImmTypeLabel::SPACKED => parse_ipacked()?,
         ImmTypeLabel::UPACKED => parse_upacked()?,
-        ImmTypeLabel::TAG => u64::from(
-            ImmTypeLabel::try_from(imm_data_str)
-                .with_context(|| format!("Could not parse {imm_data_str} into a tag."))?,
-        ),
+        ImmTypeLabel::TAG => u64::from(ImmTypeLabel::try_from(imm_data_str).with_context(|| format!("Could not parse {imm_data_str} into a tag."))?),
     };
 
     let imm_val: ImmVal = if LONG_IMM_INSTRUCTIONS.contains(&label)

@@ -45,6 +45,7 @@ strum = { workspace = true }
 smallvec = { workspace = true }
 rand = "0.10.5"
 proptest.workspace = true
+test-case.workspace = true
 
 [[bin]]
 name = "brot"
