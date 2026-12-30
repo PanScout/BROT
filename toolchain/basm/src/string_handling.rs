@@ -458,23 +458,6 @@ fn choose_imm_val_form(label: InstructionLabel, imm_type: ImmTypeLabel, val: u64
     Ok(imm_val)
 }
 
-fn parse_packed<T: FromStr, Convert, Context>(imm_data_str: &str) -> Result<u64>
-{
-    // 5,4,3,2,1
-    let mut ret = 0u64;
-    let mut packed_vals: SmallVec<[&str; 5]> = imm_data_str.split(',').map(|s| s.trim_ascii()).collect();
-    ensure!(packed_vals.len() == 5, "Signed packed did not parse properly got {} lanes instead of 5", packed_vals.len());
-    packed_vals[0] = packed_vals[0].strip_prefix('[').with_context(|| format!("No opening brace for signed packed immediate: {:?}.", packed_vals))?;
-    packed_vals[4] = packed_vals[4].strip_suffix(']').with_context(|| format!("No closing brace for signed packed immediate: {:?}", packed_vals))?;
-
-    for (i, v) in packed_vals.iter().enumerate()
-    {
-        let v_i8: T = v.parse::<T>().with_context(|| format!("Cannot process signed packed value {v}, does not fit into i8"))?;
-        ret |= u64::from(T::from(v_i8)) << (32 - (8 * i));
-    }
-    Ok(ret)
-}
-
 //TODO B and J* types must always have the same encoding of LONG, you cannot expand them into Fulls or contract them into Shorts
 pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
 {
