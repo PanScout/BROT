@@ -397,29 +397,61 @@ fn choose_imm_val_form(label: InstructionLabel, imm_type: ImmTypeLabel, val: u64
     //Instructions that are ALWAYS longs
     let imm_val = if LONG_IMM_INSTRUCTIONS.contains(&label)
     {
-        ensure!(UNSIGNED_LONG_RANGE.contains(&val) || SIGNED_LONG_RANGE.contains(&(val as i64)), "Cannot fit immediate into {label}, too large");
+        if imm_type.is_signed()
+        {
+            ensure!(SIGNED_LONG_RANGE.contains(&(val as i64)), "Cannot fit immediate into {label}, too large");
+        }
+        else
+        {
+            ensure!(UNSIGNED_LONG_RANGE.contains(&val), "Cannot fit immediate into {label}, too large");
+        }
         ImmVal::Long(u23::masked_new(val))
     }
     //LUIs hold 17 upper bits need a seperate case, they are always 17 bits.
     else if matches!(label, LUI)
     {
-        ensure!(UNSIGNED_LUI_RANGE.contains(&(val as i64)) || SIGNED_LUI_RANGE.contains(&(val as i64)), "Cannot fit immediate into LUI, too large");
+        if imm_type.is_signed()
+        {
+            ensure!(SIGNED_LUI_RANGE.contains(&(val as i64)), "Cannot fit immediate into {label}, too large");
+        }
+        else
+        {
+            ensure!(UNSIGNED_LUI_RANGE.contains(&val), "Cannot fit immediate into {label}, too large");
+        }
         ImmVal::Short(u18::masked_new(val))
     }
     //LI's are always atleast LONG but can be a FULL.
     else if matches!(label, LI)
     {
-        if UNSIGNED_LONG_RANGE.contains(&val) || SIGNED_LONG_RANGE.contains(&(val as i64))
+        if imm_type.is_signed()
         {
-            ImmVal::Long(u23::masked_new(val as u32))
-        }
-        else if UNSIGNED_FULL_RANGE.contains(&val) || SIGNED_FULL_RANGE.contains(&(val as i64))
-        {
-            ImmVal::Full(u40::masked_new(val))
+            if SIGNED_LONG_RANGE.contains(&(val as i64))
+            {
+                ImmVal::Long(u23::masked_new(val as u32))
+            }
+            else if SIGNED_FULL_RANGE.contains(&(val as i64))
+            {
+                ImmVal::Full(u40::masked_new(val))
+            }
+            else
+            {
+                bail!("LI immediate {val}:{imm_type} is too large to fit! More than 40 bits needed!");
+            }
         }
         else
         {
-            bail!("LI immediate {val}:{imm_type} is too large to fit! More than 40 bits needed!");
+            if UNSIGNED_LONG_RANGE.contains(&val)
+            {
+                ImmVal::Long(u23::masked_new(val as u32))
+            }
+            else if UNSIGNED_FULL_RANGE.contains(&val)
+            {
+                ImmVal::Full(u40::masked_new(val))
+            }
+            else
+            {
+                bail!("LI immediate {val}:{imm_type} is too large to fit! More than 40 bits needed!");
+            }
         }
     }
     //Packed Values are always expanded

@@ -72,6 +72,8 @@ fn u40_to_i64(a: u40) -> i64
     i40::masked_new(a.value()).value() as i64
 }
 
+pub struct Bits(u40);
+
 //pub fn to_i40(x: u40) -> i40
 //{
 //    i40::masked_new(x.value() as i64)

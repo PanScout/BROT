@@ -23,6 +23,7 @@ fn test_tokenize_is_ok(input: &str) -> bool
     }
 }
 #[test_case("LI R0 -4194305:SMOD", u40::masked_new(i40::masked_new(-4194305).value() as u64))]
+#[test_case("LI R0 4194304:SINT", u40::masked_new(i40::masked_new(4194304).value() as u64))]
 fn test_spilts_with_li(instruction: &str, imm_val: u40)
 {
     let result = assemble(instruction);

@@ -78,13 +78,13 @@ pub const I8_RANGE: RangeInclusive<i64> = (i8::MIN as i64)..=(i8::MAX as i64);
 pub const UNSIGNED_SHORT_RANGE: RangeInclusive<u64> = 0..=((1u64 << 18) - 1);
 pub const UNSIGNED_LONG_RANGE: RangeInclusive<u64> = 0..=((1u64 << 23) - 1);
 pub const UNSIGNED_FULL_RANGE: RangeInclusive<u64> = 0..=(1u64 << 40) - 1;
+pub const UNSIGNED_LUI_RANGE: RangeInclusive<u64> = 0..=((1u64 << 17) - 1);
 
 pub const SIGNED_SHORT_RANGE: RangeInclusive<i64> = -(1i64 << 17)..=((1i64 << 17) - 1);
 pub const SIGNED_LONG_RANGE: RangeInclusive<i64> = -(1i64 << 22)..=((1i64 << 22) - 1);
 pub const SIGNED_FULL_RANGE: RangeInclusive<i64> = -(1i64 << 39)..=((1i64 << 39) - 1);
 
 pub const SIGNED_LUI_RANGE: RangeInclusive<i64> = -(1i64 << 16)..=((1i64 << 16) - 1);
-pub const UNSIGNED_LUI_RANGE: RangeInclusive<i64> = -(1i64 << 17)..=((1i64 << 17) - 1);
 
 pub const PACKED_LANES: u64 = 5;
 

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::{assert_matches, vec};
 
 use anyhow::{Context, Result, bail, ensure};
-use arbitrary_int::{u5, u23, u40};
+use arbitrary_int::{u5, u18, u23, u40};
 use isa::InstructionGroup::{BTYPE, JITYPE};
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, TokenStruct, Word, WordPlusComment};
 use isa::{Reg, constants::*};
@@ -42,7 +42,7 @@ pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
 
         let lower = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, LONG_IMM_VAL_FIELD).into())), tag: datatype };
         let upper_range = BitRange::new(39, 23);
-        let upper = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, upper_range).into())), tag: datatype };
+        let upper = Imm { imm_val: ImmVal::Short(u18::new(extract_bits(full, upper_range).into())), tag: datatype };
 
         let li = Word::construct(InstructionLabel::LI, IType2 { rd, imm: lower });
         let lui = Word::construct(InstructionLabel::LUI, IType2 { rd, imm: upper });

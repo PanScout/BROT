@@ -29,11 +29,14 @@ use isa::InstructionGroup::STYPE;
 use isa::Reg;
 use isa::SIGNED_FULL_RANGE;
 use isa::SIGNED_LONG_RANGE;
+use isa::SIGNED_LUI_RANGE;
 use isa::SIGNED_SHORT_RANGE;
 use isa::TokenStruct;
 use isa::UNSIGNED_FULL_RANGE;
 use isa::UNSIGNED_LONG_RANGE;
+use isa::UNSIGNED_LUI_RANGE;
 use isa::UNSIGNED_SHORT_RANGE;
+use isa::utils::float_to_fixed;
 use isa::{InstructionGroup, InstructionLabel, IntoEnumIterator};
 use proptest::prelude::*;
 use proptest::sample::select;
@@ -149,6 +152,36 @@ proptest! {
 //Immediates
 
 prop_compose! {
+    fn lui_uint_short()(val in UNSIGNED_LUI_RANGE) -> String
+    {
+        format!("{val}:UINT")
+    }
+}
+prop_compose! {
+    fn lui_sint_short()(val in SIGNED_LUI_RANGE) -> String
+    {
+        format!("{val}:SINT")
+    }
+}
+
+prop_compose! {
+    fn lui_umod_short()(val in UNSIGNED_LUI_RANGE) -> String
+    {
+        format!("{val}:SINT")
+    }
+}
+prop_compose! {
+    fn lui_smod_short()(val in SIGNED_LUI_RANGE) -> String
+    {
+        format!("{val}:SMOD")
+    }
+}
+fn random_lui_immediate() -> impl Strategy<Value = String>
+{
+    prop_oneof![lui_sint_short(), lui_smod_short(), lui_uint_short(), lui_umod_short()]
+}
+
+prop_compose! {
     fn uint_full()(val in UNSIGNED_FULL_RANGE.prop_filter("Ignore results which are not full",|v| !UNSIGNED_LONG_RANGE.contains(v))) -> String
     {
         format!("{val}:UINT")
@@ -242,8 +275,35 @@ fn random_full_integral() -> impl Strategy<Value = String>
     prop_oneof![umod_full(), smod_full(), uint_full(), sint_full()]
 }
 
+fn random_any_integral() -> impl Strategy<Value = String>
+{
+    prop_oneof![
+        umod_full(),
+        umod_long(),
+        umod_short(),
+        sint_full(),
+        sint_long(),
+        sint_short(),
+        uint_full(),
+        uint_long(),
+        uint_short(),
+        sint_full(),
+        sint_long(),
+        sint_short()
+    ]
+}
+
+prop_compose! {
+    fn fixed()(val in any::<f64>()) -> String
+    {
+        let fixed = float_to_fixed(x, frac)
+
+    }
+}
+fn random_fixed_value() -> impl Strategy<Value = String> {}
+
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100_000))]
+    #![proptest_config(ProptestConfig::with_cases(1_000_000))]
     #[test]
     fn test_li_with_longs(gpr in gpr(), imm in random_long_integral())
     {
@@ -253,6 +313,7 @@ proptest! {
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after, "Before and after don't match!");
     }
+
     #[test]
     fn test_li_with_shorts(gpr in gpr(), imm in random_short_integral())
     {
@@ -262,9 +323,9 @@ proptest! {
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after, "Before and after don't match!");
     }
+
     #[test]
-    //Generate an ADDI R0, IMM which is full, it spilts into two parts and we check if that works in the VM.
-    fn test_spilts_with_li(imm in random_full_integral())
+    fn test_spilts_with_li(imm in random_any_integral())
     {
         let instruction = format!("LI R0 {}", imm);
         let result = assemble(&instruction);
@@ -275,7 +336,7 @@ proptest! {
         prop_assert!(vm.insert_code(code).is_ok());
         prop_assert!(vm.execute_code_no_trace().is_ok());
         let r0_word = vm.read_gpr(Reg(u5::new(0)));
-        let imm_val: u40 = u40::new(imm.split(":").next().unwrap().parse::<u64>().unwrap());
+        let imm_val: u40 = u40::masked_new(imm.split(":").next().unwrap().parse::<i64>().unwrap() as u64);
         prop_assert!(imm_val == r0_word.data);
     }
 

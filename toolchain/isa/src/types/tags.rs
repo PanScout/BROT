@@ -4,20 +4,7 @@ use strum::{EnumCount, EnumIter, EnumString, IntoStaticStr};
 
 #[repr(u64)]
 #[derive(
-    Debug,
-    PartialEq,
-    PartialOrd,
-    Eq,
-    Clone,
-    Copy,
-    strum::Display,
-    IntoPrimitive,
-    TryFromPrimitive,
-    EnumString,
-    IntoStaticStr,
-    EnumCount,
-    Default,
-    Hash,
+    Debug, PartialEq, PartialOrd, Eq, Clone, Copy, strum::Display, IntoPrimitive, TryFromPrimitive, EnumString, IntoStaticStr, EnumCount, Default, Hash,
 )]
 
 pub enum TypeLabel
@@ -63,26 +50,16 @@ impl TypeLabel
             Q19_20 => 20,
             Q15_24 => 24,
             Q7_32 => 32,
-            FREE | UINT | SINT | UMOD | SMOD | TAG | UPACKED | SPACKED | BOOL | VIEWB | VIEWBW | VIEWL
-            | INSTRUCTION | INERT => panic!("Calling get-fixed_frac on fixed type: '{self}'"),
+            FREE | UINT | SINT | UMOD | SMOD | TAG | UPACKED | SPACKED | BOOL | VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT =>
+            {
+                panic!("Calling get-fixed_frac on fixed type: '{self}'")
+            }
         }
     }
 }
 
 #[repr(u64)]
-#[derive(
-    Debug,
-    PartialEq,
-    strum::Display,
-    Eq,
-    Clone,
-    Copy,
-    IntoPrimitive,
-    TryFromPrimitive,
-    EnumString,
-    IntoStaticStr,
-    EnumIter,
-)]
+#[derive(Debug, PartialEq, strum::Display, Eq, Clone, Copy, IntoPrimitive, TryFromPrimitive, EnumString, IntoStaticStr, EnumIter)]
 pub enum ImmTypeLabel
 {
     UINT = 0,
@@ -107,6 +84,26 @@ impl ImmTypeLabel
     {
         TypeLabel::from(*self).get_fixed_frac().into()
     }
+
+    pub fn is_signed(&self) -> bool
+    {
+        match self
+        {
+            ImmTypeLabel::UINT => false,
+            ImmTypeLabel::UMOD => false,
+            ImmTypeLabel::UPACKED => false,
+            ImmTypeLabel::BOOL => false,
+            ImmTypeLabel::SINT => true,
+            ImmTypeLabel::SMOD => true,
+            ImmTypeLabel::Q31_8 => true,
+            ImmTypeLabel::Q23_16 => true,
+            ImmTypeLabel::Q19_20 => true,
+            ImmTypeLabel::Q15_24 => true,
+            ImmTypeLabel::Q7_32 => true,
+            ImmTypeLabel::SPACKED => true,
+            ImmTypeLabel::TAG => false,
+        }
+    }
 }
 
 impl TryFrom<TypeLabel> for ImmTypeLabel
@@ -130,12 +127,10 @@ impl TryFrom<TypeLabel> for ImmTypeLabel
             TypeLabel::SPACKED => Ok(ImmTypeLabel::SPACKED),
             TypeLabel::Q19_20 => Ok(ImmTypeLabel::Q19_20),
             TypeLabel::TAG => Ok(ImmTypeLabel::TAG),
-            TypeLabel::FREE
-            | TypeLabel::VIEWBW
-            | TypeLabel::INSTRUCTION
-            | TypeLabel::VIEWL
-            | TypeLabel::VIEWB
-            | TypeLabel::INERT => bail!("{label:?} is not a valid immediate type"),
+            TypeLabel::FREE | TypeLabel::VIEWBW | TypeLabel::INSTRUCTION | TypeLabel::VIEWL | TypeLabel::VIEWB | TypeLabel::INERT =>
+            {
+                bail!("{label:?} is not a valid immediate type")
+            }
         }
     }
 }
