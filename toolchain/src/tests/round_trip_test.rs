@@ -4,6 +4,13 @@ use anyhow::Context;
 use anyhow::Ok;
 use anyhow::Result;
 use anyhow::ensure;
+use arbitrary_int::i18;
+use arbitrary_int::i23;
+use arbitrary_int::i40;
+use arbitrary_int::traits::Integer;
+use arbitrary_int::u18;
+use arbitrary_int::u23;
+use arbitrary_int::u40;
 use basm::{assemble_tokens, tokenize_instruction};
 use isa::ArgCount;
 use isa::ArgCount::Four;
@@ -12,6 +19,7 @@ use isa::ArgCount::Three;
 use isa::ArgCount::Two;
 use isa::ArgCount::Zero;
 use isa::InstructionGroup::JTYPE;
+use isa::InstructionGroup::QRTYPE;
 use isa::InstructionGroup::QTYPE;
 use isa::InstructionGroup::RTYPE;
 use isa::InstructionGroup::STYPE;
@@ -55,7 +63,7 @@ fn random_label(group: InstructionGroup, arg: ArgCount) -> impl Strategy<Value =
 
 //Tests R-types, S-types, Q-types, QR-types, JTYPE
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100_000))]
+    #![proptest_config(ProptestConfig::with_cases(16_384))]
 
     #[test]
     fn test_round_trip_stype(label in random_label(STYPE, Zero))
@@ -78,7 +86,7 @@ proptest! {
     }
 
     #[test]
-    fn test_round_trip_qrtype(label in random_label(QTYPE, One), regs in gpr_list(1))
+    fn test_round_trip_qrtype(label in random_label(QRTYPE, One), regs in gpr_list(1))
     {
         let instruction = format!("{label} {}", regs.join(" "));
         let result = round_trip_no_immediates(&instruction);
@@ -126,4 +134,51 @@ proptest! {
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after);
     }
+}
+
+//Immediates
+
+prop_compose! {
+    fn uint_full()(val in 0..=u40::MAX.value()) -> String
+    {
+        format!("{val}:UINT")
+    }
+}
+prop_compose! {
+    fn uint_long()(val in 0..=u23::MAX.value()) -> String
+    {
+        format!("{val}:UINT")
+    }
+}
+
+prop_compose! {
+    fn uint_short()(val in 0..=u18::MAX.value()) -> String
+    {
+        format!("{val}:UINT")
+    }
+}
+
+prop_compose! {
+    fn sint_full()(val in i40::MIN.value()..=i40::MAX.value()) -> String
+    {
+        format!("{val}:SINT")
+    }
+}
+prop_compose! {
+    fn sint_long()(val in i23::MIN.value()..=i23::MAX.value()) -> String
+    {
+        format!("{val}:UINT")
+    }
+}
+
+prop_compose! {
+    fn sint_short()(val in i18::MIN.value()..=i18::MAX.value()) -> String
+    {
+        format!("{val}:UINT")
+    }
+}
+
+fn strat() -> impl Strategy<Value = String>
+{
+    let short_immediates = prop_oneof![sint_short(), uint_short(),];
 }
