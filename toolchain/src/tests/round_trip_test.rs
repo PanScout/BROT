@@ -8,10 +8,13 @@ use arbitrary_int::i18;
 use arbitrary_int::i23;
 use arbitrary_int::i40;
 use arbitrary_int::traits::Integer;
+use arbitrary_int::u5;
 use arbitrary_int::u18;
 use arbitrary_int::u23;
 use arbitrary_int::u40;
+use basm::assemble;
 use basm::{assemble_tokens, tokenize_instruction};
+use bvm::bvm_def::BvmState;
 use isa::ArgCount;
 use isa::ArgCount::Four;
 use isa::ArgCount::One;
@@ -23,14 +26,21 @@ use isa::InstructionGroup::QRTYPE;
 use isa::InstructionGroup::QTYPE;
 use isa::InstructionGroup::RTYPE;
 use isa::InstructionGroup::STYPE;
+use isa::Reg;
+use isa::SIGNED_FULL_RANGE;
+use isa::SIGNED_LONG_RANGE;
+use isa::SIGNED_SHORT_RANGE;
 use isa::TokenStruct;
+use isa::UNSIGNED_FULL_RANGE;
+use isa::UNSIGNED_LONG_RANGE;
+use isa::UNSIGNED_SHORT_RANGE;
 use isa::{InstructionGroup, InstructionLabel, IntoEnumIterator};
 use proptest::prelude::*;
 use proptest::sample::select;
 
 // str -> Tokens_str -> Word -> Tokens_word should be equal
 // Returns err if not, ok if so. Assumes the word is not taken an immediate and is pure operand instruction
-fn round_trip_no_immediates(input_instr: &str) -> Result<(TokenStruct, TokenStruct)>
+fn round_trip(input_instr: &str) -> Result<(TokenStruct, TokenStruct)>
 {
     let token_str = tokenize_instruction(input_instr).with_context(|| format!("Issue tokenizing input '{input_instr}'",))?;
     let token_words = assemble_tokens(&token_str)
@@ -69,7 +79,7 @@ proptest! {
     fn test_round_trip_stype(label in random_label(STYPE, Zero))
     {
         let instruction = label;
-        let result = round_trip_no_immediates(&instruction);
+        let result = round_trip(&instruction);
         prop_assert!(result.is_ok(), "Error on construction!");
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after, "Not equal!");
@@ -79,7 +89,7 @@ proptest! {
     fn test_round_trip_qtype(label in random_label(QTYPE, One), regs in gpr_list(1))
     {
         let instruction = format!("{label} {}", regs.join(" "));
-        let result = round_trip_no_immediates(&instruction);
+        let result = round_trip(&instruction);
         prop_assert!(result.is_ok(), "Error on construction!");
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after, "Not equal!");
@@ -89,7 +99,7 @@ proptest! {
     fn test_round_trip_qrtype(label in random_label(QRTYPE, One), regs in gpr_list(1))
     {
         let instruction = format!("{label} {}", regs.join(" "));
-        let result = round_trip_no_immediates(&instruction);
+        let result = round_trip(&instruction);
         prop_assert!(result.is_ok(), "Error on construction!");
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after, "Not equal!");
@@ -99,7 +109,7 @@ proptest! {
     fn test_round_trip_jtype(label in random_label(JTYPE, One), regs in gpr_list(1))
     {
         let instruction = format!("{label} {}", regs.join(" "));
-        let result = round_trip_no_immediates(&instruction);
+        let result = round_trip(&instruction);
         prop_assert!(result.is_ok(), "Error on construction!");
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after, "Not equal!");
@@ -110,7 +120,7 @@ proptest! {
     fn test_round_trip_rtype2(label in random_label(RTYPE, Two), regs in gpr_list(2))
     {
         let r_instruction = format!("{label} {}", regs.join(" "));
-        let result = round_trip_no_immediates(&r_instruction);
+        let result = round_trip(&r_instruction);
         prop_assert!(result.is_ok());
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after);
@@ -119,7 +129,7 @@ proptest! {
     fn test_round_trip_rtype3(label in random_label(RTYPE, Three), regs in gpr_list(3))
     {
         let r_instruction = format!("{label} {}", regs.join(" "));
-        let result = round_trip_no_immediates(&r_instruction);
+        let result = round_trip(&r_instruction);
         prop_assert!(result.is_ok());
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after);
@@ -129,7 +139,7 @@ proptest! {
     fn test_round_trip_rtype4(label in random_label(RTYPE, Four), regs in gpr_list(4))
     {
         let r_instruction = format!("{label} {}", regs.join(" "));
-        let result = round_trip_no_immediates(&r_instruction);
+        let result = round_trip(&r_instruction);
         prop_assert!(result.is_ok());
         let (before, after) = result.unwrap();
         prop_assert_eq!(before, after);
@@ -139,46 +149,129 @@ proptest! {
 //Immediates
 
 prop_compose! {
-    fn uint_full()(val in 0..=u40::MAX.value()) -> String
+    fn uint_full()(val in UNSIGNED_FULL_RANGE.prop_filter("Ignore results which are not full",|v| !UNSIGNED_LONG_RANGE.contains(v))) -> String
     {
         format!("{val}:UINT")
     }
 }
 prop_compose! {
-    fn uint_long()(val in 0..=u23::MAX.value()) -> String
-    {
-        format!("{val}:UINT")
-    }
-}
-
-prop_compose! {
-    fn uint_short()(val in 0..=u18::MAX.value()) -> String
+    fn uint_long()(val in UNSIGNED_LONG_RANGE.prop_filter("Ignore results which are short",|v| !UNSIGNED_SHORT_RANGE.contains(v))) -> String
     {
         format!("{val}:UINT")
     }
 }
 
 prop_compose! {
-    fn sint_full()(val in i40::MIN.value()..=i40::MAX.value()) -> String
+    fn uint_short()(val in UNSIGNED_SHORT_RANGE) -> String
+    {
+        format!("{val}:UINT")
+    }
+}
+
+prop_compose! {
+    fn umod_full()(val in UNSIGNED_FULL_RANGE.prop_filter("Ignore results which are not full",|v| !UNSIGNED_LONG_RANGE.contains(v))) -> String
+    {
+        format!("{val}:UINT")
+    }
+}
+prop_compose! {
+    fn umod_long()(val in UNSIGNED_LONG_RANGE.prop_filter("Ignore results which are short",|v| !UNSIGNED_SHORT_RANGE.contains(v))) -> String
+    {
+        format!("{val}:UMOD")
+    }
+}
+
+prop_compose! {
+    fn umod_short()(val in UNSIGNED_SHORT_RANGE) -> String
+    {
+        format!("{val}:UMOD")
+    }
+}
+
+prop_compose! {
+    fn sint_full()(val in SIGNED_FULL_RANGE.prop_filter("Ignore results which are not full",|v| !SIGNED_LONG_RANGE.contains(v))) -> String
     {
         format!("{val}:SINT")
     }
 }
 prop_compose! {
-    fn sint_long()(val in i23::MIN.value()..=i23::MAX.value()) -> String
+    fn sint_long()(val in SIGNED_LONG_RANGE.prop_filter("Ignore results which are short",|v| !SIGNED_SHORT_RANGE.contains(v))) -> String
     {
-        format!("{val}:UINT")
+        format!("{val}:SINT")
     }
 }
 
 prop_compose! {
-    fn sint_short()(val in i18::MIN.value()..=i18::MAX.value()) -> String
+    fn sint_short()(val in SIGNED_SHORT_RANGE) -> String
     {
-        format!("{val}:UINT")
+        format!("{val}:SINT")
+    }
+}
+prop_compose! {
+    fn smod_full()(val in (SIGNED_FULL_RANGE).prop_filter("Ignore results which are not full",|v| !SIGNED_LONG_RANGE.contains(v))) -> String
+    {
+        format!("{val}:SMOD")
+    }
+}
+prop_compose! {
+    fn smod_long()(val in SIGNED_LONG_RANGE.prop_filter("Ignore results which are short",|v| !SIGNED_SHORT_RANGE.contains(v))) -> String
+    {
+        format!("{val}:SMOD")
     }
 }
 
-fn strat() -> impl Strategy<Value = String>
+prop_compose! {
+    fn smod_short()(val in SIGNED_SHORT_RANGE) -> String
+    {
+        format!("{val}:SMOD")
+    }
+}
+
+fn random_short_integral() -> impl Strategy<Value = String>
 {
-    let short_immediates = prop_oneof![sint_short(), uint_short(),];
+    prop_oneof![umod_short(), smod_short(), uint_short(), sint_short()]
+}
+
+fn random_long_integral() -> impl Strategy<Value = String>
+{
+    prop_oneof![umod_long(), smod_long(), uint_long(), sint_long()]
+}
+
+fn random_full_integral() -> impl Strategy<Value = String>
+{
+    prop_oneof![umod_full(), smod_full(), uint_full(), sint_full()]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(100_000))]
+    #[test]
+    fn test_li_with_shorts(gpr in gpr(), imm in random_long_integral())
+    {
+        let instruction = format!("LI {} {}", gpr, imm);
+        let result = round_trip(&instruction);
+        prop_assert!(result.is_ok(), "Valid input {} was an error!", instruction);
+        let (before, after) = result.unwrap();
+        prop_assert_eq!(before, after, "Before and after don't match!");
+    }
+    #[test]
+    //Generate an ADDI R0, IMM which is full, it spilts into two parts and we check if that works in the VM.
+    fn test_spilts_with_li(imm in random_full_integral())
+    {
+        let instruction = format!("LI R0 {}", imm);
+        let result = assemble(&instruction);
+        prop_assert!(result.is_ok(), "Valid input {} was an error!", instruction);
+        let code = result.unwrap().to_vec();
+
+        let mut vm = BvmState::default();
+        prop_assert!(vm.insert_code(code).is_ok());
+        let r0_word = vm.read_gpr(Reg(u5::new(0)));
+        let imm_val: u40 = u40::new(imm.split(":").next().unwrap().parse::<u64>().unwrap());
+        prop_assert!(imm_val == r0_word.data);
+
+
+
+
+
+    }
+
 }

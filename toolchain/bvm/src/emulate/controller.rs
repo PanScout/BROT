@@ -64,9 +64,10 @@ impl BvmState
                 let rd_type = self.read_gpr(rd).tag;
                 let imm_type = a.tag;
                 ensure!(rd_type == imm_type, "Cannot use LUI on a target register of a different type! RD was {rd_type}, LUI was {imm_type}");
-                let br_lower = BitRange::new(16, 0);
+
+                let br_lower = BitRange::new(22, 0);
                 let rd_lower = extract_bits(self.read_gpr(rd).data, br_lower);
-                let imm_upper = a.data << 17;
+                let imm_upper = a.data << 23;
                 let insert = Word { tag: rd_type, data: imm_upper | rd_lower };
                 self.write_gpr(insert, rd);
             }

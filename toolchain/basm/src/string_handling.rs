@@ -5,17 +5,19 @@ use std::str::FromStr;
 use arbitrary_int::traits::Integer;
 use arbitrary_int::{u4, u5, u18, u23, u40};
 use isa::ImmTypeLabel::{Q7_32, Q15_24, Q19_20, Q23_16, SPACKED, UPACKED};
+use isa::InstructionLabel::LUI;
 use isa::Operands::{JItype2, Jtype1, QRtype1};
 use isa::constants::{
     LONG_IMM_INSTRUCTIONS, MAX_OP_COUNT, SIGNED_FULL_RANGE, SIGNED_LONG_RANGE, SIGNED_SHORT_RANGE, UNSIGNED_FULL_RANGE, UNSIGNED_LONG_RANGE,
     UNSIGNED_SHORT_RANGE,
 };
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, Operands, TokenStruct};
-use isa::{InstructionGroup, Reg, VReg, instruction};
+use isa::{InstructionGroup, Reg, SIGNED_LUI_RANGE, UNSIGNED_LUI_RANGE, VReg, instruction};
 
 use anyhow::{Context, Ok, Result, bail, ensure};
 use smallvec::SmallVec;
-type OpVec<'a> = SmallVec<[&'a str; 10]>;
+//type OpVec<'a> = SmallVec<[&'a str; 10]>;
+type OpVec<'a> = Vec<&'a str>;
 
 use crate::ProcessingState::{self, Unprocessed};
 
@@ -95,7 +97,7 @@ fn spilt_into_operands(instruction: &str) -> OpVec
     }
     else
     {
-        let mut single: OpVec = SmallVec::default();
+        let mut single: OpVec = Vec::default();
         single.push(instruction);
         single
     }
@@ -390,6 +392,89 @@ fn check_tokens(token: &TokenStruct) -> Result<()>
     }
 }
 
+fn choose_imm_val_form(label: InstructionLabel, imm_type: ImmTypeLabel, val: u64) -> Result<ImmVal>
+{
+    let imm_val = if LONG_IMM_INSTRUCTIONS.contains(&label)
+    {
+        ensure!(UNSIGNED_LONG_RANGE.contains(&val) || SIGNED_LONG_RANGE.contains(&(val as i64)), "Cannot fit immediate into {label}, too large");
+        ImmVal::Long(u23::masked_new(val))
+    }
+    //LUIs hold 17 upper bits need a seperate case
+    else if matches!(label, LUI)
+    {
+        ensure!(UNSIGNED_LUI_RANGE.contains(&(val as i64)) || SIGNED_LUI_RANGE.contains(&(val as i64)), "Cannot fit immediate into LUI, too large");
+        ImmVal::Short(u18::masked_new(val))
+    }
+    else if matches!(imm_type, UPACKED | SPACKED)
+    {
+        ensure!(UNSIGNED_FULL_RANGE.contains(&val));
+        ImmVal::Full(u40::masked_new(val))
+    }
+    else if isa::constants::SIGNED_ARIMETHIC_TYPES_IMM.contains(&imm_type)
+    {
+        let val = val as i64;
+        if SIGNED_SHORT_RANGE.contains(&val)
+        {
+            ImmVal::Short(u18::masked_new(val as i32))
+        }
+        else if SIGNED_LONG_RANGE.contains(&val)
+        {
+            ImmVal::Long(u23::masked_new(val as i32))
+        }
+        else if SIGNED_FULL_RANGE.contains(&val)
+        {
+            ImmVal::Full(u40::masked_new(val))
+        }
+        else
+        {
+            bail!(
+                "Error signed immediate {}  of type '{imm_type}' does not fit into long immediate. Min is {} and Max is {}",
+                val as i64,
+                SIGNED_FULL_RANGE.min().unwrap(),
+                SIGNED_FULL_RANGE.max().unwrap()
+            );
+        }
+    }
+    else
+    {
+        //THEORETICALLY shorts will always used for tags
+        if UNSIGNED_SHORT_RANGE.contains(&val)
+        {
+            ImmVal::Short(u18::new(val as u32))
+        }
+        else if UNSIGNED_LONG_RANGE.contains(&val)
+        {
+            ImmVal::Long(u23::new(val as u32))
+        }
+        else if UNSIGNED_FULL_RANGE.contains(&val)
+        {
+            ImmVal::Full(u40::new(val))
+        }
+        else
+        {
+            bail!("Unsigned Immediate {val} is too large to fit into a 40 bit word! ");
+        }
+    };
+    Ok(imm_val)
+}
+
+fn parse_packed<T: FromStr, Convert, Context>(imm_data_str: &str) -> Result<u64>
+{
+    // 5,4,3,2,1
+    let mut ret = 0u64;
+    let mut packed_vals: SmallVec<[&str; 5]> = imm_data_str.split(',').map(|s| s.trim_ascii()).collect();
+    ensure!(packed_vals.len() == 5, "Signed packed did not parse properly got {} lanes instead of 5", packed_vals.len());
+    packed_vals[0] = packed_vals[0].strip_prefix('[').with_context(|| format!("No opening brace for signed packed immediate: {:?}.", packed_vals))?;
+    packed_vals[4] = packed_vals[4].strip_suffix(']').with_context(|| format!("No closing brace for signed packed immediate: {:?}", packed_vals))?;
+
+    for (i, v) in packed_vals.iter().enumerate()
+    {
+        let v_i8: T = v.parse::<T>().with_context(|| format!("Cannot process signed packed value {v}, does not fit into i8"))?;
+        ret |= u64::from(T::from(v_i8)) << (32 - (8 * i));
+    }
+    Ok(ret)
+}
+
 //TODO B and J* types must always have the same encoding of LONG, you cannot expand them into Fulls or contract them into Shorts
 pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
 {
@@ -477,61 +562,7 @@ pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
         ImmTypeLabel::UPACKED => parse_upacked()?,
         ImmTypeLabel::TAG => u64::from(ImmTypeLabel::try_from(imm_data_str).with_context(|| format!("Could not parse {imm_data_str} into a tag."))?),
     };
-
-    let imm_val: ImmVal = if LONG_IMM_INSTRUCTIONS.contains(&label)
-    {
-        ensure!(UNSIGNED_LONG_RANGE.contains(&val), "Cannot fit immws");
-        ImmVal::Long(u23::masked_new(val))
-    }
-    else if matches!(imm_type, UPACKED | SPACKED)
-    {
-        ensure!(UNSIGNED_FULL_RANGE.contains(&val));
-        ImmVal::Full(u40::masked_new(val))
-    }
-    else if isa::constants::SIGNED_ARIMETHIC_TYPES_IMM.contains(&imm_type)
-    {
-        let val = val as i64;
-        if SIGNED_SHORT_RANGE.contains(&val)
-        {
-            ImmVal::Short(u18::masked_new(val as i32))
-        }
-        else if SIGNED_LONG_RANGE.contains(&val)
-        {
-            ImmVal::Long(u23::masked_new(val as i32))
-        }
-        else if SIGNED_FULL_RANGE.contains(&val)
-        {
-            ImmVal::Full(u40::masked_new(val))
-        }
-        else
-        {
-            bail!(
-                "Error signed immediate {}  of type '{imm_type}' does not fit into long immediate. Min is {} and Max is {}",
-                val as i64,
-                SIGNED_FULL_RANGE.min().unwrap(),
-                SIGNED_FULL_RANGE.max().unwrap()
-            );
-        }
-    }
-    else
-    {
-        //THEORETICALLY shorts will always used for tags
-        if UNSIGNED_SHORT_RANGE.contains(&val)
-        {
-            ImmVal::Short(u18::new(val as u32))
-        }
-        else if UNSIGNED_LONG_RANGE.contains(&val)
-        {
-            ImmVal::Long(u23::new(val as u32))
-        }
-        else if UNSIGNED_FULL_RANGE.contains(&val)
-        {
-            ImmVal::Full(u40::new(val))
-        }
-        else
-        {
-            bail!("Unsigned Immediate {val} is too large to fit into a 40 bit word! ");
-        }
-    };
+    //Instructions which hold a long and cannot spilt.
+    let imm_val: ImmVal = choose_imm_val_form(label, imm_type, val)?;
     Ok(Imm { imm_val, tag: imm_type })
 }

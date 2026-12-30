@@ -83,6 +83,9 @@ pub const SIGNED_SHORT_RANGE: RangeInclusive<i64> = -(1i64 << 17)..=((1i64 << 17
 pub const SIGNED_LONG_RANGE: RangeInclusive<i64> = -(1i64 << 22)..=((1i64 << 22) - 1);
 pub const SIGNED_FULL_RANGE: RangeInclusive<i64> = -(1i64 << 39)..=((1i64 << 39) - 1);
 
+pub const SIGNED_LUI_RANGE: RangeInclusive<i64> = -(1i64 << 16)..=((1i64 << 16) - 1);
+pub const UNSIGNED_LUI_RANGE: RangeInclusive<i64> = -(1i64 << 17)..=((1i64 << 17) - 1);
+
 pub const PACKED_LANES: u64 = 5;
 
 pub const VALID_OP_COUNTS: [usize; 5] = [0, 1, 2, 3, 4];
@@ -141,7 +144,7 @@ pub const REGISTER_LOAD_OPS: [InstructionLabel; 3] = {
     [MV, LI, LUI]
 };
 //Instructions that cannot be spilt into a pair, and cannot store a short immediate
-pub const LONG_IMM_INSTRUCTIONS: [InstructionLabel; 5] = {
+pub const LONG_IMM_INSTRUCTIONS: [InstructionLabel; 4] = {
     use InstructionLabel::*;
-    [LUI, BT, BF, JASI, JMPI]
+    [BT, BF, JASI, JMPI]
 };

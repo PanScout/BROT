@@ -35,12 +35,13 @@ impl InstructionsExpanded
 pub fn assemble_tokens(tokens: &TokenStruct) -> Result<InstructionsExpanded>
 {
     // Split a 40-bit immediate into LI (bits 0–22) and LUI (bits 23–39) words
+    // LI holds lower 23 bits, and LUI upper 17
     fn split_full(rd: Reg, full: u40, datatype: ImmTypeLabel) -> (Word, Word)
     {
         use isa::Operands::IType2;
 
         let lower = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, LONG_IMM_VAL_FIELD).into())), tag: datatype };
-        let upper_range = BitRange::new(39, 17);
+        let upper_range = BitRange::new(39, 23);
         let upper = Imm { imm_val: ImmVal::Long(u23::new(extract_bits(full, upper_range).into())), tag: datatype };
 
         let li = Word::construct(InstructionLabel::LI, IType2 { rd, imm: lower });

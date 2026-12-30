@@ -1,1 +1,1 @@
-cc f7ddcb77b41bc8ee0ffa15c38481bb470c5dca36bfce3db1327d0a4a40180aa7 # shrinks to label = "HALT"
+cc 691c2f5bf2e87dc2eaa8e0d28c7dcd2f38af77261f940ce333e091b6e6041137 # shrinks to gpr = "R0", imm = "0:UMOD"

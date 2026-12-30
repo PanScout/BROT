@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{assert_matches, fmt};
 
 use arbitrary_int::u40;
 use num_enum::TryFromPrimitive;
@@ -157,7 +157,7 @@ impl Word
         use crate::types::InstructionGroup::*;
         let label = self.get_label().context("Couldn't decode label in get_imm")?;
         let group = label.group();
-        assert!(matches!(group, ITYPE | BTYPE | JITYPE | VMITYPE | MITYPE), "Trying to get immediate for {label} which does not have an immediate field!");
+        assert_matches!(group, ITYPE | BTYPE | JITYPE | VMITYPE | MITYPE, "Trying to get immediate for {label} which does not have an immediate field!");
         Ok(
             if LONG_IMM_INSTRUCTIONS.contains(&label)
             {
@@ -369,7 +369,7 @@ impl Word
         {
             ImmVal::Short(uint) =>
             {
-                assert!(!matches!(label, LUI | LI | BF | BT | JASI | JMPI));
+                assert!(!matches!(label, LI | BF | BT | JASI | JMPI));
                 assert_eq!(extract_bits(self.data, SHORT_IMM_VAL_FIELD), ZERO);
                 self.data = insert_bits(self.data, uint.value() as u64, SHORT_IMM_VAL_FIELD);
                 assert_eq!(extract_bits(self.data, SHORT_IMM_TAG_FIELD), ZERO);
