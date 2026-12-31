@@ -1,3 +1,5 @@
+use std::ops::{Shl, Shr};
+
 use arbitrary_int::prelude::*;
 use arbitrary_int::{i40, u5, u40};
 use basm::{assemble, tokenize_instruction};
@@ -39,4 +41,24 @@ fn test_spilts_with_li(instruction: &str, imm_val: u40)
     }
     let r0_word = vm.read_gpr(Reg(u5::new(0)));
     assert_eq!(imm_val.value() as i64, r0_word.data.value() as i64);
+}
+#[test_case("-1:SINT")]
+fn test_lui(imm: &str)
+{
+    let initial_instruction = format!("LI R0 0:{}", imm.split(':').next_back().unwrap());
+    let initial_assembled = assemble(&initial_instruction).unwrap();
+
+    let instruction = format!("LUI R0 {}", imm);
+    let result = assemble(&instruction);
+    assert!(result.is_ok(), "Valid input {} was an error!", instruction);
+    let mut code = result.unwrap().to_vec();
+    code.insert(0, *initial_assembled.to_vec().first().unwrap());
+
+    let mut vm = BvmState::default();
+    assert!(vm.insert_code(code).is_ok());
+    assert!(vm.execute_code_no_trace().is_ok());
+    let r0_word = vm.read_gpr(Reg(u5::new(0)));
+    let imm_val: u40 = u40::masked_new(imm.split(":").next().unwrap().parse::<i64>().unwrap() as u64).shl(23);
+    assert!((imm_val) == r0_word.data);
+    println!("Imm:{imm_val} Reg:{}", r0_word.data);
 }

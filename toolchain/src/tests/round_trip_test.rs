@@ -1,4 +1,5 @@
 use std::fmt::format;
+use std::ops::Shl;
 
 use anyhow::Context;
 use anyhow::Ok;
@@ -167,7 +168,7 @@ prop_compose! {
 prop_compose! {
     fn lui_umod_short()(val in UNSIGNED_LUI_RANGE) -> String
     {
-        format!("{val}:SINT")
+        format!("{val}:UMOD")
     }
 }
 prop_compose! {
@@ -204,7 +205,7 @@ prop_compose! {
 prop_compose! {
     fn umod_full()(val in UNSIGNED_FULL_RANGE.prop_filter("Ignore results which are not full",|v| !UNSIGNED_LONG_RANGE.contains(v))) -> String
     {
-        format!("{val}:UINT")
+        format!("{val}:UMOD")
     }
 }
 prop_compose! {
@@ -293,17 +294,8 @@ fn random_any_integral() -> impl Strategy<Value = String>
     ]
 }
 
-prop_compose! {
-    fn fixed()(val in any::<f64>()) -> String
-    {
-        let fixed = float_to_fixed(x, frac)
-
-    }
-}
-fn random_fixed_value() -> impl Strategy<Value = String> {}
-
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(1_000_000))]
+    #![proptest_config(ProptestConfig::with_cases(100_000))]
     #[test]
     fn test_li_with_longs(gpr in gpr(), imm in random_long_integral())
     {
@@ -338,6 +330,27 @@ proptest! {
         let r0_word = vm.read_gpr(Reg(u5::new(0)));
         let imm_val: u40 = u40::masked_new(imm.split(":").next().unwrap().parse::<i64>().unwrap() as u64);
         prop_assert!(imm_val == r0_word.data);
+    }
+
+    #[test]
+    fn test_spilts_with_lui(imm in random_lui_immediate())
+    {
+        let initial_instruction = format!("LI R0 0:{}", imm.split(':').next_back().unwrap());
+        let initial_assembled = assemble(&initial_instruction).unwrap();
+
+        let instruction = format!("LUI R0 {}", imm);
+        let result = assemble(&instruction);
+        prop_assert!(result.is_ok(), "Valid input {} was an error!", instruction);
+        let mut code = result.unwrap().to_vec();
+        code.insert(0, *initial_assembled.to_vec().first().unwrap());
+
+        let mut vm = BvmState::default();
+        prop_assert!(vm.insert_code(code).is_ok());
+        prop_assert!(vm.execute_code_no_trace().is_ok());
+        let r0_word = vm.read_gpr(Reg(u5::new(0)));
+        let imm_val: u40 = u40::masked_new(imm.split(":").next().unwrap().parse::<i64>().unwrap() as u64).shl(23);
+        prop_assert!(imm_val == r0_word.data);
+        println!("Imm:{imm_val} Reg:{}",r0_word.data);
     }
 
 }

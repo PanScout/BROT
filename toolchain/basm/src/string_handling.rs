@@ -479,7 +479,7 @@ fn choose_imm_val_form(label: InstructionLabel, imm_type: ImmTypeLabel, val: u64
         {
             bail!(
                 "Error signed immediate {}  of type '{imm_type}' does not fit into long immediate. Min is {} and Max is {}",
-                val as i64,
+                { val },
                 SIGNED_FULL_RANGE.min().unwrap(),
                 SIGNED_FULL_RANGE.max().unwrap()
             );
@@ -487,7 +487,6 @@ fn choose_imm_val_form(label: InstructionLabel, imm_type: ImmTypeLabel, val: u64
     }
     else
     {
-        //THEORETICALLY shorts will always used for tags
         if UNSIGNED_SHORT_RANGE.contains(&val)
         {
             ImmVal::Short(u18::new(val as u32))
@@ -508,7 +507,6 @@ fn choose_imm_val_form(label: InstructionLabel, imm_type: ImmTypeLabel, val: u64
     Ok(imm_val)
 }
 
-//TODO B and J* types must always have the same encoding of LONG, you cannot expand them into Fulls or contract them into Shorts
 pub fn process_imm(label: InstructionLabel, imm_str: &str) -> Result<Imm>
 {
     let (imm_data_str, imm_type_str) = imm_str
