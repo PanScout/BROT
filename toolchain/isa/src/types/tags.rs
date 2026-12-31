@@ -2,6 +2,8 @@ use anyhow::{Context, Error, Result, bail, ensure};
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 use strum::{EnumCount, EnumIter, EnumString, IntoStaticStr};
 
+use crate::{SIGNED_ARIMETHIC_TYPES, SIGNED_ARIMETHIC_TYPES_IMM};
+
 #[repr(u64)]
 #[derive(
     Debug, PartialEq, PartialOrd, Eq, Clone, Copy, strum::Display, IntoPrimitive, TryFromPrimitive, EnumString, IntoStaticStr, EnumCount, Default, Hash,
@@ -56,6 +58,10 @@ impl TypeLabel
             }
         }
     }
+    pub fn is_signed(&self) -> bool
+    {
+        SIGNED_ARIMETHIC_TYPES.contains(self)
+    }
 }
 
 #[repr(u64)]
@@ -87,22 +93,7 @@ impl ImmTypeLabel
 
     pub fn is_signed(&self) -> bool
     {
-        match self
-        {
-            ImmTypeLabel::UINT => false,
-            ImmTypeLabel::UMOD => false,
-            ImmTypeLabel::UPACKED => false,
-            ImmTypeLabel::BOOL => false,
-            ImmTypeLabel::SINT => true,
-            ImmTypeLabel::SMOD => true,
-            ImmTypeLabel::Q31_8 => true,
-            ImmTypeLabel::Q23_16 => true,
-            ImmTypeLabel::Q19_20 => true,
-            ImmTypeLabel::Q15_24 => true,
-            ImmTypeLabel::Q7_32 => true,
-            ImmTypeLabel::SPACKED => true,
-            ImmTypeLabel::TAG => false,
-        }
+        SIGNED_ARIMETHIC_TYPES_IMM.contains(self)
     }
 }
 

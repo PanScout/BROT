@@ -1,6 +1,15 @@
 use super::*;
 #[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq)]
 pub struct Reg(pub u5);
+
+impl Reg
+{
+    pub fn new(val: i32) -> Reg
+    {
+        Reg(u5::new(u8::new(val.try_into().unwrap())))
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq)]
 pub struct VReg(pub u5);
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

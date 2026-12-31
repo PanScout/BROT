@@ -118,14 +118,14 @@ pub const PACKED_TYPES: [TypeLabel; 2] = {
     [UPACKED, SPACKED]
 };
 
-pub const SIGNED_ARIMETHIC_TYPES_IMM: [ImmTypeLabel; 8] = {
+pub const SIGNED_ARIMETHIC_TYPES_IMM: [ImmTypeLabel; 7] = {
     use ImmTypeLabel::*;
-    [SINT, SMOD, SPACKED, Q31_8, Q23_16, Q19_20, Q15_24, Q7_32]
+    [SINT, SMOD, Q31_8, Q23_16, Q19_20, Q15_24, Q7_32]
 };
 
-pub const SIGNED_ARIMETHIC_TYPES: [TypeLabel; 8] = {
+pub const SIGNED_ARIMETHIC_TYPES: [TypeLabel; 7] = {
     use TypeLabel::*;
-    [SINT, SMOD, SPACKED, Q31_8, Q23_16, Q15_24, Q19_20, Q7_32]
+    [SINT, SMOD, Q31_8, Q23_16, Q15_24, Q19_20, Q7_32]
 };
 
 pub const UNSIGNED_ARIMETHIC_TYPES_IMM: [ImmTypeLabel; 3] = {

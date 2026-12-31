@@ -191,6 +191,7 @@ impl Word
 
     pub fn disassemble(self) -> Result<TokenStruct>
     {
+        assert!(self.tag == TypeLabel::INSTRUCTION, "Trying to disassemble a non instruction!");
         let bits: u40 = self.data;
         let label = InstructionLabel::try_from_primitive(extract_bits(bits, OPCODE_FIELD).value())
             .with_context(|| format!("Couldn't map opcode: {:X} to instruction!", extract_bits(bits, OPCODE_FIELD)))?;

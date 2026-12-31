@@ -11,7 +11,7 @@ use isa::{
 };
 
 use crate::{
-    bvm_def::BvmState,
+    bvm_def::{BvmFlags, BvmState},
     emulate::alu::{self, AluResult},
 };
 use anyhow::Result;
@@ -50,7 +50,7 @@ impl BvmState
         }
         Ok(())
     }
-    fn pure_register_op(&mut self, label: &InstructionLabel, a: &Word, rd: Reg) -> Result<()>
+    fn immediate_loads(&mut self, label: &InstructionLabel, a: &Word, rd: Reg) -> Result<()>
     {
         use InstructionLabel::*;
         match label
@@ -70,10 +70,6 @@ impl BvmState
                 let imm_upper = a.data << 23;
                 let insert = Word { tag: rd_type, data: imm_upper | rd_lower };
                 self.write_gpr(insert, rd);
-            }
-            MV =>
-            {
-                self.write_gpr(*a, rd);
             }
             _others => panic!("Not a pure register op: {label}"),
         }
@@ -134,6 +130,7 @@ impl BvmState
             CLZ => alu::clz(a),
             NEG => alu::neg(a),
             TAGOF => alu::tagof(a),
+            MV => Ok((*a, BvmFlags::Null())),
             _others => panic!("Invalid isntruction in unary arimethic: {label}"),
         }
         .with_context(|| format!("Issue executing unary instruction {label}"))?;
@@ -197,7 +194,7 @@ impl BvmState
             Operands::IType2 { rd, imm } =>
             {
                 let a = imm.to_word();
-                self.pure_register_op(label, &a, rd).context("Issue with pure register op")?;
+                self.immediate_loads(label, &a, rd).context("Issue with pure register op")?;
             }
             Operands::Stype0 => match label
             {

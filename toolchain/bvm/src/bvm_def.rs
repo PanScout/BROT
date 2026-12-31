@@ -51,12 +51,7 @@ impl BvmState
     {
         ensure!(self.pc < ROM_SIZE, "PC out of bounds for ROM");
         let ret = self.mem[self.pc];
-        ensure!(
-            ret.tag == TypeLabel::INSTRUCTION,
-            "Extracted a non-Instruction from ROM, got {} at address {}",
-            ret.tag,
-            self.pc
-        );
+        ensure!(ret.tag == TypeLabel::INSTRUCTION, "Extracted a non-Instruction from ROM, got {} at address {}", ret.tag, self.pc);
         Ok(ret)
     }
 
@@ -67,15 +62,8 @@ impl BvmState
 
     pub fn insert_code(&mut self, code: Vec<Word>) -> Result<()>
     {
-        ensure!(
-            !self.mem[ROM_RANGE].iter().any(|w| w.tag == TypeLabel::INSTRUCTION),
-            "VM already includes some code in ROM. Please clear first"
-        );
-        ensure!(
-            code.len() <= ROM_SIZE,
-            "Code cannot fit into VM's ROM, max number of words is {ROM_SIZE} got {}",
-            code.len()
-        );
+        ensure!(!self.mem[ROM_RANGE].iter().any(|w| w.tag == TypeLabel::INSTRUCTION), "VM already includes some code in ROM. Please clear first");
+        ensure!(code.len() <= ROM_SIZE, "Code cannot fit into VM's ROM, max number of words is {ROM_SIZE} got {}", code.len());
         self.highest_code_addr = code.len();
         for (i, w) in code.into_iter().enumerate()
         {
@@ -87,14 +75,7 @@ impl BvmState
     pub fn print_status(&self, trace_string: &mut String) -> Result<()>
     {
         use std::fmt::Write;
-        const BORDER: &str = concat!(
-            "================",
-            "================",
-            "================",
-            "================",
-            "================",
-            "================",
-        );
+        const BORDER: &str = concat!("================", "================", "================", "================", "================", "================",);
         const _: () = assert!(BORDER.len() == 96);
 
         fn frac_bits(tag: TypeLabel) -> Option<u32>
@@ -107,8 +88,7 @@ impl BvmState
                 Q19_20 => Some(20),
                 Q15_24 => Some(24),
                 Q7_32 => Some(32),
-                FREE | UINT | TAG | SINT | UMOD | SMOD | UPACKED | SPACKED | BOOL | VIEWB | VIEWBW | VIEWL
-                | INSTRUCTION | INERT => None,
+                FREE | UINT | TAG | SINT | UMOD | SMOD | UPACKED | SPACKED | BOOL | VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT => None,
             }
         }
 
@@ -136,31 +116,22 @@ impl BvmState
                     (sext(w.data.value()) as f64 / (1u64 << n) as f64).to_string()
                 }
                 t if SIGNED_ARIMETHIC_TYPES.contains(&t) => sext(w.to_u64()).to_string(),
-                FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW
-                | VIEWL | INSTRUCTION | INERT => w.data.value().to_string(),
+                FREE | UINT | SINT | UMOD | SMOD | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT =>
+                {
+                    w.data.value().to_string()
+                }
                 tag => tag.to_string(),
             }
         }
         writeln!(trace_string, "\n\n")?;
         writeln!(trace_string, "{BORDER}")?;
-        writeln!(
-            trace_string,
-            "‖ PC: {:>20} ‖ SAT: {} WRAP: {} ‖",
-            self.pc, self.status.sat as u8, self.status.wrap as u8
-        )?;
+        writeln!(trace_string, "‖ PC: {:>20} ‖ SAT: {} WRAP: {} ‖", self.pc, self.status.sat as u8, self.status.wrap as u8)?;
         writeln!(trace_string, "{BORDER}")?;
         for i in 0..=MAX_GPR_INDEX
         {
             let w = self.read_gpr(Reg(u5::new(u8::try_from(i)?)));
             let raw = u64::from(w.get_data()) & MASK_40;
-            writeln!(
-                trace_string,
-                "‖ GPR {:2}: {:>8} {:046b} | {:>26} ‖",
-                i,
-                <&str>::from(w.tag),
-                raw,
-                format_value(&w)
-            )?;
+            writeln!(trace_string, "‖ GPR {:2}: {:>8} {:046b} | {:>26} ‖", i, <&str>::from(w.tag), raw, format_value(&w))?;
         }
         writeln!(trace_string, "{BORDER}\n")?;
         Ok(())

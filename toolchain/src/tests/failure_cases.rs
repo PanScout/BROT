@@ -6,7 +6,8 @@ use basm::{assemble, tokenize_instruction};
 use bvm::bvm_def::BvmState;
 use isa::{Reg, TokenStruct, Word, instruction};
 use test_case::test_case;
-
+//Everything in this file was a test failure. We add it as an explicit test case to debug.
+//Note should really use a common function instead of copy pasting but oh well
 #[test_case("HALT" => true)]
 #[test_case("LI R0 0:UMOD" => true)]
 #[test_case("LI R0 -1:SMOD" => true)]

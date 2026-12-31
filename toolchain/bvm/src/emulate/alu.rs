@@ -161,11 +161,7 @@ pub fn and(a: &Word, b: &Word) -> Result<AluResult>
 }
 pub fn shl(a: &Word, b: &Word) -> Result<AluResult>
 {
-    ensure!(
-        INTEGRAL_TYPES.contains(&b.tag) && !b.is_signed(),
-        "Trying to shift by {} which is non-integer type and/or signed",
-        b.tag
-    );
+    ensure!(INTEGRAL_TYPES.contains(&b.tag) && !b.is_signed(), "Trying to shift by {} which is non-integer type and/or signed", b.tag);
 
     if ARIMETHIC_TYPES.contains(&a.tag)
     {
@@ -222,11 +218,7 @@ pub fn shl(a: &Word, b: &Word) -> Result<AluResult>
 
 pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
 {
-    ensure!(
-        INTEGRAL_TYPES.contains(&b.tag) && !b.is_signed(),
-        "Trying to shift by {} which is non-integer type and/or signed",
-        b.tag
-    );
+    ensure!(INTEGRAL_TYPES.contains(&b.tag) && !b.is_signed(), "Trying to shift by {} which is non-integer type and/or signed", b.tag);
 
     let shift_amount: u40 = {
         let ret = b.data;
@@ -246,32 +238,8 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
     {
         if a.is_signed()
         {
-            if a.tag == TypeLabel::SPACKED
-            {
-                let mut y: Word = Word { tag: a.tag, data: u40::masked_new(0) };
-
-                if shift_amount > u40::new(7)
-                {
-                    for i in 0..PACKED_LANES
-                    {
-                        let lane: i8 = if a.get_spacked(i) < 0 { -1 } else { 0 };
-                        y.set_spacked(lane, i);
-                    }
-                    return Ok((y, BvmFlags::Null()));
-                }
-
-                for i in 0..PACKED_LANES
-                {
-                    let a_val = a.get_spacked(i).shr(shift_amount.value() as u32);
-                    y.set_spacked(a_val, i);
-                }
-                Ok((y, BvmFlags::Null()))
-            }
-            else
-            {
-                let a_val: i40 = a.get_i40().wrapping_shr(shift_amount.value() as u32);
-                Ok((Word { tag: a.tag, data: u40::masked_new(a_val) }, BvmFlags::Null()))
-            }
+            let a_val: i40 = a.get_i40().wrapping_shr(shift_amount.value() as u32);
+            Ok((Word { tag: a.tag, data: u40::masked_new(a_val) }, BvmFlags::Null()))
         }
         else
         {
@@ -290,6 +258,27 @@ pub fn shr(a: &Word, b: &Word) -> Result<AluResult>
                     y.set_upacked(a_val, i);
                 }
 
+                Ok((y, BvmFlags::Null()))
+            }
+            else if a.tag == TypeLabel::SPACKED
+            {
+                let mut y: Word = Word { tag: a.tag, data: u40::masked_new(0) };
+
+                if shift_amount > u40::new(7)
+                {
+                    for i in 0..PACKED_LANES
+                    {
+                        let lane: i8 = if a.get_spacked(i) < 0 { -1 } else { 0 };
+                        y.set_spacked(lane, i);
+                    }
+                    return Ok((y, BvmFlags::Null()));
+                }
+
+                for i in 0..PACKED_LANES
+                {
+                    let a_val = a.get_spacked(i).shr(shift_amount.value() as u32);
+                    y.set_spacked(a_val, i);
+                }
                 Ok((y, BvmFlags::Null()))
             }
             else
@@ -532,10 +521,7 @@ pub fn not(a: &Word) -> Result<AluResult>
                 panic!("BOOL is neither 1 or 0");
             }
         }
-        UINT | UMOD | UPACKED | SINT | SMOD | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | SPACKED =>
-        {
-            Ok((Word { tag: a.tag, data: !a.data }, BvmFlags::Null()))
-        }
+        UINT | UMOD | UPACKED | SINT | SMOD | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | SPACKED => Ok((Word { tag: a.tag, data: !a.data }, BvmFlags::Null())),
         FREE | INSTRUCTION | VIEWB | TAG | VIEWBW | VIEWL | INERT =>
         {
             bail!("{} is not an arithmetic type. Can't perform NOT", a.tag);
@@ -623,10 +609,7 @@ pub fn seq(a: &Word, b: &Word) -> Result<AluResult>
 
     let eq = match a.tag
     {
-        UINT | UMOD | UPACKED | TAG | SINT | SMOD | SPACKED | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 | BOOL =>
-        {
-            a.data == b.data
-        }
+        UINT | UMOD | UPACKED | TAG | SINT | SMOD | SPACKED | Q31_8 | Q15_24 | Q19_20 | Q23_16 | Q7_32 | BOOL => a.data == b.data,
         FREE | INSTRUCTION | VIEWB | VIEWL | VIEWBW | INERT =>
         {
             bail!("{} is not valid for comparison", a.tag)
@@ -743,42 +726,29 @@ pub fn insert_byte(a: &Word, b: &Word, c: &Word) -> Result<AluResult>
 
     ensure!(a.tag == UPACKED || a.tag == SPACKED, "Trying to insert into packed but is not packed is {}", a.tag);
     ensure!(b.tag == UMOD || b.tag == UINT, "Trying to index packed by non UMOD/UNIT type, got {}", b.tag);
-    ensure!(
-        INDEX_RANGE.contains(&b.data.value()),
-        "Index is out of range: {} for extracting into a {}",
-        b.data.value(),
-        UPACKED
-    );
+    ensure!(INDEX_RANGE.contains(&b.data.value()), "Index is out of range: {} for extracting into a {}", b.data.value(), UPACKED);
     ensure!(INTEGRAL_TYPES.contains(&c.tag), "Trying to insert by non Intergrals type, gpt {}", c.tag);
 
     match a.tag
     {
         UPACKED =>
         {
-            ensure!(
-                U8_RANGE.contains(&c.data.value()),
-                "Value is out of range: '{}' for inserting into a '{}'",
-                c.data.value(),
-                UPACKED
-            );
+            ensure!(U8_RANGE.contains(&c.data.value()), "Value is out of range: '{}' for inserting into a '{}'", c.data.value(), UPACKED);
             let mut ret = *a;
             ret.set_upacked(c.data.value().try_into().unwrap(), b.data.value());
             Ok((ret, Null()))
         }
         SPACKED =>
         {
-            ensure!(
-                I8_RANGE.contains(&(c.get_i40().value())),
-                "Value is out of range: {} for inserting into a {}",
-                c.data.value(),
-                SPACKED
-            );
+            ensure!(I8_RANGE.contains(&(c.get_i40().value())), "Value is out of range: {} for inserting into a {}", c.data.value(), SPACKED);
             let mut ret = *a;
             ret.set_spacked(c.get_i40().value() as i8, b.data.value());
             Ok((ret, Null()))
         }
-        FREE | UINT | SINT | UMOD | SMOD | TAG | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW
-        | VIEWL | INSTRUCTION | INERT => bail!("{} is not valid for insert bytes.", a.tag),
+        FREE | UINT | SINT | UMOD | SMOD | TAG | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT =>
+        {
+            bail!("{} is not valid for insert bytes.", a.tag)
+        }
     }
 }
 
@@ -797,12 +767,7 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
 
     ensure!(b.tag == UMOD || b.tag == UINT, "Trying to index packed by non UMOD/UNIT type, got {}", b.tag);
 
-    ensure!(
-        INDEX_RANGE.contains(&b.data.value()),
-        "Index is out of range: {} FOR EXtracting into a {}",
-        b.data.value(),
-        UPACKED
-    );
+    ensure!(INDEX_RANGE.contains(&b.data.value()), "Index is out of range: {} FOR EXtracting into a {}", b.data.value(), UPACKED);
 
     match a.tag
     {
@@ -818,8 +783,10 @@ pub fn extract_byte(a: &Word, b: &Word) -> Result<AluResult>
             let y_word = Word { tag: SINT, data: y };
             Ok((y_word, Null()))
         }
-        FREE | UINT | SINT | UMOD | SMOD | TAG | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW
-        | VIEWL | INSTRUCTION | INERT => bail!("{} is not valid for extract bytes.", a.tag),
+        FREE | UINT | SINT | UMOD | SMOD | TAG | BOOL | Q31_8 | Q23_16 | Q19_20 | Q15_24 | Q7_32 | VIEWB | VIEWBW | VIEWL | INSTRUCTION | INERT =>
+        {
+            bail!("{} is not valid for extract bytes.", a.tag)
+        }
     }
 }
 /// Performs division a/b. Types must be the same for this. Returns the dividend floored. so 5/2 = 2.
@@ -1058,12 +1025,10 @@ pub fn convert(a: &Word, b: &Word) -> Result<AluResult>
         (Inert, Bool) => todo!(),
         (Inert, Free) => todo!(),
         (Inert, Inert) => (*source_word, BvmFlags::Null()),
-        (Fixed { frac: _ }, Tag)
-        | (Integral { signed: _, sat: _ }, Tag)
-        | (Packed { signed: _ }, Tag)
-        | (Bool, Tag)
-        | (Free, Tag)
-        | (Inert, Tag) => bail!("You cannot convert '{source_type}' to a tag!"),
+        (Fixed { frac: _ }, Tag) | (Integral { signed: _, sat: _ }, Tag) | (Packed { signed: _ }, Tag) | (Bool, Tag) | (Free, Tag) | (Inert, Tag) =>
+        {
+            bail!("You cannot convert '{source_type}' to a tag!")
+        }
         (Tag, Fixed { frac }) => todo!(),
         (Tag, Integral { signed, sat }) => todo!(),
         (Tag, Packed { signed }) => todo!(),

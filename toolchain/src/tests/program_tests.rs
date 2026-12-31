@@ -1,0 +1,50 @@
+use arbitrary_int::u40;
+use basm::{assemble, tokenize_instruction};
+use bvm::bvm_def::BvmState;
+use isa::{Reg, TypeLabel, Word};
+use test_case::test_case;
+
+const FIB_PROGRAM_NO_LOOP: &str = r"
+LI R0 0:UINT
+LI R1 1:UINT
+ADD R2 R1 R0
+ADD R3 R2 R1
+ADD R4 R3 R2
+ADD R5 R4 R3
+ADD R6 R5 R4
+ADD R7 R6 R5
+ADD R8 R7 R6
+ADD R9 R8 R7
+ADD R10 R9 R8
+ADD R11 R10 R9
+ADD R12 R11 R10
+MV R31 R12";
+
+fn extract_r31(vm: &BvmState) -> (TypeLabel, i64)
+{
+    let (label, data) = vm.read_gpr(Reg::new(31)).destructure();
+    let data = if label.is_signed() { ((data.value() << 24) as i64) >> 24 } else { data.value() as i64 };
+    (label, data)
+}
+
+fn convert_str_to_code(program: &str) -> Vec<Word>
+{
+    let instructions: Vec<String> = program.lines().map(|s| s.trim_ascii().to_string()).filter(|s| !s.is_empty()).collect();
+    let mut ret: Vec<Word> = vec![];
+    for instr in &instructions
+    {
+        let word = assemble(instr).unwrap();
+        ret.append(&mut word.to_vec());
+    }
+    ret
+}
+
+#[test_case(FIB_PROGRAM_NO_LOOP => 144)]
+fn execute_test_program(program: &str) -> i64
+{
+    let program = convert_str_to_code(program);
+    let mut vm = BvmState::default();
+    vm.insert_code(program).unwrap();
+    vm.execute_code_no_trace().unwrap();
+    extract_r31(&vm).1
+}
