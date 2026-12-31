@@ -41,13 +41,22 @@ impl Word
     {
         ((self.tag as u64) << 40) | (self.data.value())
     }
-
-    pub fn get_data_as_i64(&self) -> i64
+    //Returns an i64 holding the semantic value of the word in an i64. This works because the range
+    // of an i64 can hold both i40s and u40s.
+    pub fn value(&self) -> i64
     {
-        let data: u64 = self.data.value();
-        let data_sext: i64 = ((data << 24) as i64) >> 24;
-        data_sext
+        let tag = self.tag;
+        let data = self.data;
+        let data = if tag.is_signed() { ((data.value() << 24) as i64) >> 24 } else { data.value() as i64 };
+        data
     }
+
+    //pub fn get_data_as_i64(&self) -> i64
+    //{
+    //    let data: u64 = self.data.value();
+    //    let data_sext: i64 = ((data << 24) as i64) >> 24;
+    //    data_sext
+    //}
 
     pub fn get_data(self) -> u40
     {

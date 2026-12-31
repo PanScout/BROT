@@ -77,7 +77,7 @@ pub fn clean_input(source_str: &str) -> Result<Vec<ProcessingState>>
     Ok(file_as_vec)
 }
 
-fn spilt_into_operands(instruction: &str) -> OpVec
+fn spilt_into_operands(instruction: &str) -> OpVec<'_>
 {
     //Reasoning: Most instructions you can spilt on white space easily
     // like ADD r2 r3 r4. Packed however will spilt wrong ([5, 4 , 3 ,2 ,1]) because it contains
@@ -97,8 +97,7 @@ fn spilt_into_operands(instruction: &str) -> OpVec
     }
     else
     {
-        let mut single: OpVec = Vec::default();
-        single.push(instruction);
+        let single: OpVec = vec![instruction];
         single
     }
     .iter()

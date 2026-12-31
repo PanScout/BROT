@@ -36,9 +36,9 @@ MV R31 R0";
 
 fn extract_r31(vm: &BvmState) -> (TypeLabel, i64)
 {
-    let (label, data) = vm.read_gpr(Reg::new(31)).destructure();
-    let data = if label.is_signed() { ((data.value() << 24) as i64) >> 24 } else { data.value() as i64 };
-    (label, data)
+    let (tag, data) = vm.read_gpr(Reg::new(31)).destructure();
+    let data = if tag.is_signed() { ((data.value() << 24) as i64) >> 24 } else { data.value() as i64 };
+    (tag, data)
 }
 
 fn convert_str_to_code(program: &str) -> Vec<Word>

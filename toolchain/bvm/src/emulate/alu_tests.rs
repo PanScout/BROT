@@ -420,7 +420,7 @@ fn signed_div_test(t: TypeLabel, a: i64, b: i64) -> i64
 {
     let w1 = Word { tag: t, data: u40::masked_new(a) };
     let w2 = Word { tag: t, data: u40::masked_new(b) };
-    alu::div(&w1, &w2).expect("Division error encountered in test").0.get_data_as_i64()
+    alu::div(&w1, &w2).expect("Division error encountered in test").0.value()
 }
 
 #[test_case(SINT, SIGNED_MIN, -1 => BvmFlags::Saturated(true); "sint saturation flag")]

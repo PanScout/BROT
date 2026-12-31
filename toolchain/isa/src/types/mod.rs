@@ -10,4 +10,7 @@ pub use tags::*;
 pub mod instruction;
 pub use instruction::*;
 
+pub mod view_def;
+pub use view_def::*;
+
 use super::*;
