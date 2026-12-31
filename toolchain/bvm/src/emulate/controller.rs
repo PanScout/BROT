@@ -224,15 +224,16 @@ impl BvmState
             }
             Operands::JItype2 { rd, imm } =>
             {
-                let return_address = Word { tag: TypeLabel::UINT, data: u40::new(self.pc as u64) };
+                let return_address = Word { tag: TypeLabel::UINT, data: u40::new(self.pc as u64 + 1u64) };
                 self.write_gpr(return_address, rd);
 
                 let jump_address = imm.to_word().data.value() as usize;
+                ensure!(imm.tag == ImmTypeLabel::UINT, "Trying to jump to a non UINT");
                 next_pc = jump_address;
             }
             Operands::Jtype2 { rd, rs1 } =>
             {
-                let return_address = Word { tag: TypeLabel::UINT, data: u40::new(self.pc as u64) };
+                let return_address = Word { tag: TypeLabel::UINT, data: u40::new(self.pc as u64 + 1u64) };
                 self.write_gpr(return_address, rd);
 
                 let jump_address = self.read_gpr(rs1);

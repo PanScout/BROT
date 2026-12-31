@@ -150,9 +150,9 @@ pub fn tokenize_instruction(instruction: &str) -> Result<TokenStruct>
     let op_count = operands.len();
 
     ensure!(
-        op_count == u32::from(instruction_label.get_arg_count()) as usize,
+        (op_count) == u32::from(instruction_label.get_arg_count()) as usize,
         "Parsed an invalid number of operands. Got '{}' expected {} for instruction {instruction_label}",
-        op_count,
+        (op_count),
         u32::from(instruction_label.get_arg_count())
     );
 

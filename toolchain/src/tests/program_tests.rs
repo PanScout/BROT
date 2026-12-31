@@ -1,5 +1,5 @@
 use arbitrary_int::u40;
-use basm::{assemble, tokenize_instruction};
+use basm::{assemble, assemble_passes, clean_input, tokenize_instruction};
 use bvm::bvm_def::BvmState;
 use isa::{Reg, TypeLabel, Word};
 use test_case::test_case;
@@ -20,6 +20,20 @@ ADD R11 R10 R9
 ADD R12 R11 R10
 MV R31 R12";
 
+const FIB_PROGRAM_BRANCHES: &str = r"
+LI R0 0:UINT
+LI R1 1:UINT
+LI R2 10:UINT //number of terms
+LI R3 0:UINT //counter
+loop:
+ADD R5 R0, R1
+MV R0 R1
+MV R1 R5
+ADDI R3, R3, 1:UINT
+SEQ R4, R3, R2
+BF R4 loop
+MV R31 R0";
+
 fn extract_r31(vm: &BvmState) -> (TypeLabel, i64)
 {
     let (label, data) = vm.read_gpr(Reg::new(31)).destructure();
@@ -29,17 +43,13 @@ fn extract_r31(vm: &BvmState) -> (TypeLabel, i64)
 
 fn convert_str_to_code(program: &str) -> Vec<Word>
 {
-    let instructions: Vec<String> = program.lines().map(|s| s.trim_ascii().to_string()).filter(|s| !s.is_empty()).collect();
-    let mut ret: Vec<Word> = vec![];
-    for instr in &instructions
-    {
-        let word = assemble(instr).unwrap();
-        ret.append(&mut word.to_vec());
-    }
+    let ret = clean_input(program).unwrap();
+    let ret: Vec<Word> = assemble_passes(&ret, false).unwrap().iter().map(|wc| wc.word).collect();
     ret
 }
 
 #[test_case(FIB_PROGRAM_NO_LOOP => 144)]
+#[test_case(FIB_PROGRAM_BRANCHES => 55)]
 fn execute_test_program(program: &str) -> i64
 {
     let program = convert_str_to_code(program);

@@ -170,6 +170,11 @@ fn assemble_sourcelines_first_pass(instruction_vector: &[ProcessingState], put_c
     {
         if let Unprocessed(SourceLine { line_num, instruction: instruction_str }) = instr
         {
+            if is_flow_label(instruction_str)
+            {
+                ret.push(Unprocessed(SourceLine { line_num: *line_num, instruction: instruction_str.clone() }));
+                continue;
+            }
             let (_label, group) = tokenize_only_label(instruction_str)?;
             //We expand everything thats not a branch or loop
             if !matches!(group, BTYPE | JITYPE)
@@ -221,9 +226,13 @@ fn assemble_sourcelines_second_pass(instruction_vector: Vec<ProcessingState>) ->
                         !loop_hash_table.contains_key(&instruction_str[..instruction_str.len() - 1]),
                         "There are two loop labels with the same name. Conflict is '{instruction_str}' on line {line_num}",
                     );
-                    number_of_labels += 1;
                     loop_hash_table.insert(instruction_str[..instruction_str.len() - 1].to_owned(), (index as u64) - number_of_labels);
+                    number_of_labels += 1;
                     continue;
+                }
+                else
+                {
+                    ret.push(Unprocessed(SourceLine { line_num: *line_num, instruction: instruction_str.clone() }));
                 }
             }
         }
@@ -234,7 +243,8 @@ fn assemble_sourcelines_second_pass(instruction_vector: Vec<ProcessingState>) ->
 fn replace_label(instruction_str: &str, address: u64) -> Result<String>
 {
     let address_string: String = format!("{}:UINT", address);
-    let mut beginning: Vec<&str> = instruction_str.split_ascii_whitespace().rev().skip(1).collect();
+    let mut beginning: Vec<&str> = instruction_str.split_ascii_whitespace().collect();
+    beginning.pop();
     ensure!(beginning.len() == 2, "Label instruction is of improper format! Didn't spilt properly while mapping label. Was '{instruction_str}'");
     beginning.push(&address_string);
     Ok(beginning.join(" "))
@@ -305,7 +315,7 @@ fn assemble_sourcelines_third_pass(
     Ok(ret)
 }
 
-pub fn assemble_sourcelines(instruction_vector: &[ProcessingState], put_comments: bool) -> Result<Vec<WordPlusComment>>
+pub fn assemble_passes(instruction_vector: &[ProcessingState], put_comments: bool) -> Result<Vec<WordPlusComment>>
 {
     let first_pass = assemble_sourcelines_first_pass(instruction_vector, put_comments).context("Issue during first pass assembly")?;
     let (second_pass, loop_hash_table) = assemble_sourcelines_second_pass(first_pass).context("Issue during second pass assembly")?;
