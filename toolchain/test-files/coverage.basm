@@ -17,8 +17,8 @@
 // ---------- 1. Load one value of every data type ----------
 LI   R1, 12:UINT;
 LI   R2, 3:UINT;
-LI   R4, -7:SLNT;
-LI   R40, 3:SINT;
+LI   R4, -7:SINT;
+LI   R5, 3:SINT;
 LI   R7, 9:UMOD;
 LI   R8, 4:UMOD;
 LI   R10, -9:SMOD;

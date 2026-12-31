@@ -23,7 +23,7 @@ MV R31 R12";
 const FIB_PROGRAM_BRANCHES: &str = r"
 LI R0 0:UINT
 LI R1 1:UINT
-LI R2 10:UINT //number of terms
+LI R2 15:UINT //number of terms
 LI R3 0:UINT //counter
 loop:
 ADD R5 R0, R1
@@ -49,7 +49,7 @@ fn convert_str_to_code(program: &str) -> Vec<Word>
 }
 
 #[test_case(FIB_PROGRAM_NO_LOOP => 144)]
-#[test_case(FIB_PROGRAM_BRANCHES => 55)]
+#[test_case(FIB_PROGRAM_BRANCHES => 610)]
 fn execute_test_program(program: &str) -> i64
 {
     let program = convert_str_to_code(program);

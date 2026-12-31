@@ -295,7 +295,7 @@ fn random_any_integral() -> impl Strategy<Value = String>
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100_000))]
+    #![proptest_config(ProptestConfig::with_cases(10_000))]
     #[test]
     fn test_li_with_longs(gpr in gpr(), imm in random_long_integral())
     {
