@@ -153,9 +153,6 @@ fn run_invocation(args: Vec<String>) -> Result<()>
 
 fn main() -> Result<()>
 {
-    let ans = float_to_fixed_u40(1.25, 39);
-    println!("{ans}");
-
     let args: Vec<String> = env::args().skip(1).collect();
     let arg_count = args.len();
     ensure!(!args.is_empty(), "No args supplied, exiting.\n{HELP_MESSAGE}");

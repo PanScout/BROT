@@ -5,8 +5,8 @@ use anyhow::{Context, Result, bail, ensure};
 use arbitrary_int::{u5, u18, u23, u40};
 use isa::InstructionGroup::{BTYPE, JITYPE};
 use isa::types::{Imm, ImmTypeLabel, ImmVal, InstructionLabel, TokenStruct, Word, WordPlusComment};
+use isa::utils::*;
 use isa::{Reg, constants::*};
-use isa::{instruction, utils::*};
 use smallvec::SmallVec;
 
 use crate::ProcessingState::{Processed, Unprocessed};
@@ -143,13 +143,15 @@ fn generate_expansion_comment(instruction_str: &str, term: &str, put_comments: b
 
 fn insert_into_buffer(buf: &mut Vec<ProcessingState>, mut expanded: Vec<Word>, instruction_str: &str, put_comments: bool)
 {
+    expanded.reverse();
     if expanded.len() >= 2
     {
         buf.push(Processed(WordPlusComment {
             word: expanded.pop().unwrap(),
             comment: generate_expansion_comment(instruction_str, "LI Expansion of immediate", put_comments),
         }));
-        if expanded.len() >= 3
+        if expanded.len() >= 2
+        //cause we just popped!
         {
             buf.push(Processed(WordPlusComment {
                 word: expanded.pop().unwrap(),

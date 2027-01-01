@@ -47,7 +47,6 @@ impl Imm
         }
     }
 
-    //TODO This is a sign extension bug
     pub fn to_u40(&self) -> u40
     {
         if SIGNED_ARIMETHIC_TYPES_IMM.contains(&self.tag)

@@ -1,6 +1,6 @@
 use arbitrary_int::u5;
 use isa::{
-    Reg,
+    Reg, View,
     constants::*,
     types::{TypeLabel, Word},
 };
@@ -29,13 +29,30 @@ pub struct BvmState
     pub pc: usize,
     pub status: StatusReg,
     gpr: [Word; NUM_OF_GPR],
-    viewr: [(Word, Word); 16],
+    viewr: [View; NUM_OF_VR],
     mem: Vec<Word>,
     pub(crate) highest_code_addr: usize,
 }
 
 impl BvmState
 {
+    pub fn new(mem_size: usize) -> BvmState
+    {
+        let mem: Vec<Word> = vec![Word::default(); mem_size];
+        let writeable = true;
+        let root_view = View::new_from_u64(0, mem_size.try_into().unwrap(), writeable);
+        let mut vm = Self {
+            pc: Default::default(),
+            status: StatusReg::default(),
+            gpr: Default::default(),
+            viewr: Default::default(),
+            highest_code_addr: usize::default(),
+            mem,
+        };
+        vm.viewr[0] = root_view;
+        vm
+    }
+
     pub fn write_gpr(&mut self, val: Word, idx: Reg)
     {
         self.gpr[idx.0.value() as usize] = val;
@@ -143,13 +160,17 @@ impl Default for BvmState
     fn default() -> Self
     {
         let mem: Vec<Word> = vec![Word::default(); MEM_SIZE];
-        Self {
+        let writeable = true;
+        let root_view = View::new_from_u64(0, MEM_SIZE.try_into().unwrap(), writeable);
+        let mut vm = Self {
             pc: Default::default(),
             status: StatusReg::default(),
             gpr: Default::default(),
             viewr: Default::default(),
             highest_code_addr: usize::default(),
             mem,
-        }
+        };
+        vm.viewr[0] = root_view;
+        vm
     }
 }

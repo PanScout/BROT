@@ -42,6 +42,7 @@ impl BitRange
 }
 pub const COMMENT_STR: &str = r"//";
 pub const NUM_OF_GPR: usize = 32;
+pub const NUM_OF_VR: usize = 16;
 pub const MAX_GPR_INDEX: usize = NUM_OF_GPR - 1;
 
 pub const WORD_FIELD: BitRange = BitRange::new(45, 0);

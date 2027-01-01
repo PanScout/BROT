@@ -18,7 +18,8 @@ ADD R9 R8 R7
 ADD R10 R9 R8
 ADD R11 R10 R9
 ADD R12 R11 R10
-MV R31 R12";
+MV R31 R12
+HALT";
 
 const FIB_PROGRAM_BRANCHES: &str = r"
 LI R0 0:UINT
@@ -32,7 +33,14 @@ MV R1 R5
 ADDI R3, R3, 1:UINT
 SEQ R4, R3, R2
 BF R4 loop
-MV R31 R0";
+MV R31 R0
+HALT";
+
+const LARGE_IMM: &str = r"
+LI R0 0:UINT
+ADDI R1 R0 1099511627775:UINT
+MV R31 R1
+HALT";
 
 fn extract_r31(vm: &BvmState) -> (TypeLabel, i64)
 {
@@ -50,11 +58,12 @@ fn convert_str_to_code(program: &str) -> Vec<Word>
 
 #[test_case(FIB_PROGRAM_NO_LOOP => 144)]
 #[test_case(FIB_PROGRAM_BRANCHES => 610)]
+#[test_case(LARGE_IMM => 1099511627775)]
 fn execute_test_program(program: &str) -> i64
 {
     let program = convert_str_to_code(program);
     let mut vm = BvmState::default();
     vm.insert_code(program).unwrap();
-    vm.execute_code_no_trace().unwrap();
+    assert!(vm.execute_code_no_trace().is_ok());
     extract_r31(&vm).1
 }

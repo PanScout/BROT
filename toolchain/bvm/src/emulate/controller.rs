@@ -10,6 +10,9 @@ use isa::{
     utils::extract_bits,
 };
 
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+pub struct HaltFlag(bool);
+
 use crate::{
     bvm_def::{BvmFlags, BvmState},
     emulate::alu::{self, AluResult},
@@ -148,7 +151,7 @@ impl BvmState
         self.write_gpr(result.0, rd);
     }
 
-    pub fn step(&mut self) -> Result<()>
+    pub fn step(&mut self) -> Result<HaltFlag>
     {
         let token = self
             .get_instruction()
@@ -156,7 +159,7 @@ impl BvmState
             .disassemble()
             .with_context(|| format!("Couldn't disassemble instruction at PC:{}", self.pc))?;
 
-        let label = &token.label;
+        let instruction_label = &token.label;
         let mut next_pc = self.pc + 1;
         match token.operands
         {
@@ -166,7 +169,7 @@ impl BvmState
                 let b = self.read_gpr(rs2);
                 let c = self.read_gpr(rs3);
 
-                let result = BvmState::execute_tri_arimethic(label, &a, &b, &c).context("Issue with trinary instruction")?;
+                let result = BvmState::execute_tri_arimethic(instruction_label, &a, &b, &c).context("Issue with trinary instruction")?;
                 self.update_with_alu_result(&result, rd);
             }
             Operands::RType3 { rd, rs1, rs2 } =>
@@ -174,13 +177,13 @@ impl BvmState
                 let a = self.read_gpr(rs1);
                 let b = self.read_gpr(rs2);
 
-                let result = BvmState::execute_bi_arimethic(label, &a, &b).context("Issue with binary instruction")?;
+                let result = BvmState::execute_bi_arimethic(instruction_label, &a, &b).context("Issue with binary instruction")?;
                 self.update_with_alu_result(&result, rd);
             }
             Operands::RType2 { rd, rs1 } =>
             {
                 let a = self.read_gpr(rs1);
-                let result = BvmState::execute_un_arimethic(label, &a).context("Issue with unary instruction")?;
+                let result = BvmState::execute_un_arimethic(instruction_label, &a).context("Issue with unary instruction")?;
                 self.update_with_alu_result(&result, rd);
             }
             Operands::IType3 { rd, rs1, imm } =>
@@ -188,27 +191,27 @@ impl BvmState
                 let a = self.read_gpr(rs1);
                 let b = imm.to_word();
 
-                let result = BvmState::execute_bi_arimethic(label, &a, &b).context("Issue with binary instruction")?;
+                let result = BvmState::execute_bi_arimethic(instruction_label, &a, &b).context("Issue with binary instruction")?;
                 self.update_with_alu_result(&result, rd);
             }
             Operands::IType2 { rd, imm } =>
             {
                 let a = imm.to_word();
-                self.immediate_loads(label, &a, rd).context("Issue with pure register op")?;
+                self.immediate_loads(instruction_label, &a, rd).context("Issue with pure register op")?;
             }
-            Operands::Stype0 => match label
+            Operands::Stype0 => match instruction_label
             {
-                InstructionLabel::HALT => bail!("HALTED"),
+                InstructionLabel::HALT => return Ok(HaltFlag(true)),
                 InstructionLabel::TRAP => todo!("traps not implemented"),
                 _others => panic!("not an SType!"),
             },
             Operands::QRtype1 { rs1 } =>
             {
-                self.set_flag_with_reg(label, rs1).context("Issue writing to status registers")?;
+                self.set_flag_with_reg(instruction_label, rs1).context("Issue writing to status registers")?;
             }
             Operands::Qtype1 { rd } =>
             {
-                self.set_reg_with_flag(label, rd);
+                self.set_reg_with_flag(instruction_label, rd);
             }
             Operands::JIType1 { imm } =>
             {
@@ -249,7 +252,7 @@ impl BvmState
                 ensure!(branch_flag.tag == TypeLabel::BOOL, "Can only branch on BOOL types, got {}", branch_flag.tag);
 
                 let bool_val = branch_flag.data.value() != 0;
-                if (*label == InstructionLabel::BT && bool_val) || (*label == InstructionLabel::BF && !bool_val)
+                if (*instruction_label == InstructionLabel::BT && bool_val) || (*instruction_label == InstructionLabel::BF && !bool_val)
                 {
                     next_pc = jump_address;
                 }
@@ -265,13 +268,17 @@ impl BvmState
             Operands::RVRType2 { vd, vs1 } => todo!(),
         }
         self.pc = next_pc;
-        Ok(())
+        Ok(HaltFlag(false))
     }
     pub fn execute_code_no_trace(&mut self) -> Result<()>
     {
         while self.pc < std::cmp::min(ROM_SIZE, self.highest_code_addr)
         {
-            self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
+            let is_halted = self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
+            if is_halted.0
+            {
+                break;
+            }
         }
 
         Ok(())
@@ -288,7 +295,12 @@ impl BvmState
             {
                 self.print_status(&mut trace_buf).with_context(|| format!("Issue printing status at PC:{}", self.pc))?;
             }
-            self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
+
+            let halt_flag = self.step().with_context(|| format!("VM faulted at step {}", self.pc))?;
+            if halt_flag.0
+            {
+                break;
+            }
         }
 
         if trace_flag && print_range.contains(&self.pc)

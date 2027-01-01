@@ -47,8 +47,7 @@ impl Word
     {
         let tag = self.tag;
         let data = self.data;
-        let data = if tag.is_signed() { ((data.value() << 24) as i64) >> 24 } else { data.value() as i64 };
-        data
+        if tag.is_signed() { ((data.value() << 24) as i64) >> 24 } else { data.value() as i64 }
     }
 
     //pub fn get_data_as_i64(&self) -> i64
